@@ -31,7 +31,7 @@ namespace MiddleEarth {
         };
 
         Camera view;
-        Transform overviewRoot;
+        Transform terrainRoot,overviewRoot;
         Mesh overviewMesh;
         MeshCollider overviewCollider;
         Material terrainMaterial,sceneryMaterial,unitMaterial,skyMaterial,routeMaterial,shadowMaterial,precipitationMaterial;
@@ -47,12 +47,13 @@ namespace MiddleEarth {
         int selectedSite=WorldMap.MinasTirith;
         MapPoint inspected=WorldMap.Position(WorldMap.MinasTirith),focus=FirstView,focusGoal=FirstView,origin;
         float zoom=615,zoomGoal=615,yaw,animationStart=-2;
+        float reliefScale=1;
         float? manualPitch;
         bool flying,followArmy,dragging,dragged,orbitDragging,atlasOpen,labels=true,help,hasProbe;
         Layer layer;
         Vector3 dragStart;
         MapPoint probePoint,orbitAnchor;
-        float probeAltitude;
+        float probeAltitude,probeGrade;
         string status="",search="";
         Vector2 atlasScroll;
         Rect atlasRect,armyRect,toolbarRect,detailRect;
@@ -75,6 +76,8 @@ namespace MiddleEarth {
             view.fieldOfView=49;
             view.clearFlags=CameraClearFlags.Skybox;
             view.backgroundColor=new Color(.39f,.49f,.56f);
+            terrainRoot=new GameObject("Terrain geometry").transform;
+            terrainRoot.SetParent(transform,false);
             terrainMaterial=Make("CampaignTerrain");
             Texture2D cobbles=Resources.Load<Texture2D>("Medieval/Cobblestone");
             if(cobbles!=null){
@@ -89,8 +92,8 @@ namespace MiddleEarth {
             precipitationMaterial=Make("FieldPrecipitation");
             view.gameObject.AddComponent<Skybox>().material=skyMaterial;
             BuildOverview();
-            details=new DetailTerrain(transform,terrainMaterial,sceneryMaterial,CoarseHeight,GroundColor);
-            close=new CloseWorld(transform,sceneryMaterial,unitMaterial,shadowMaterial,details.HeightAt);
+            details=new DetailTerrain(terrainRoot,terrainMaterial,sceneryMaterial,CoarseHeight,GroundColor);
+            close=new CloseWorld(transform,sceneryMaterial,unitMaterial,shadowMaterial,TerrainHeight);
             air=new FieldWeather(transform,precipitationMaterial);
             route=new GameObject("Planned march",typeof(LineRenderer)).GetComponent<LineRenderer>();
             route.transform.SetParent(transform);
@@ -111,7 +114,7 @@ namespace MiddleEarth {
 
         void BuildOverview(){
             overviewRoot=new GameObject("Continental terrain",typeof(MeshFilter),typeof(MeshRenderer),typeof(MeshCollider)).transform;
-            overviewRoot.SetParent(transform);
+            overviewRoot.SetParent(terrainRoot,false);
             overviewMesh=new Mesh{name="Middle-earth mapped elevation",indexFormat=IndexFormat.UInt32};
             var vertices=new Vector3[Columns*Rows];
             land=new Land[vertices.Length];
@@ -190,7 +193,7 @@ namespace MiddleEarth {
             float mouseX=Input.GetAxisRaw("Mouse X"),mouseY=Input.GetAxisRaw("Mouse Y");
             if(Input.GetMouseButtonDown(2)&&!overHud){
                 orbitDragging=true;
-                hasProbe=TryPick(mouse,out probePoint,out probeAltitude);
+                hasProbe=TryPick(mouse,out probePoint,out probeAltitude,out probeGrade);
                 orbitAnchor=hasProbe?probePoint:focus;
                 dragging=false;
             }
@@ -240,7 +243,7 @@ namespace MiddleEarth {
                 if(focus.Distance(focusGoal)<.00008){focus=focusGoal;flying=followArmy;}
             }
             RefreshWorld();
-            if(!orbitDragging)hasProbe=!overHud&&TryPick(mouse,out probePoint,out probeAltitude);
+            if(!orbitDragging)hasProbe=!overHud&&TryPick(mouse,out probePoint,out probeAltitude,out probeGrade);
             if(Input.GetMouseButtonUp(1)&&dragging){
                 dragging=false;
                 if(!dragged&&!overHud&&TryPick(mouse,out MapPoint world)){
@@ -263,7 +266,13 @@ namespace MiddleEarth {
             manualPitch=Mathf.Clamp(CameraPitch+tilt,MinPitch,MaxPitch);
         }
 
-        float CameraPitch=>manualPitch??Mathf.Lerp(12,63,Mathf.InverseLerp(-2.5f,2.5f,Mathf.Log10(zoom)));
+        float CameraPitch=>manualPitch??Mathf.Lerp(12,49,Mathf.InverseLerp(-2.5f,2.5f,Mathf.Log10(zoom)));
+
+        // Keep the metre scale around soldiers and settlements. Raise the actual terrain
+        // geometry at strategic distances so a 3 km peak reads across a 3,000 km map.
+        static float DisplayRelief(float distance){
+            return Mathf.SmoothStep(1,32,Mathf.InverseLerp(0,2.35f,Mathf.Log10(distance)));
+        }
 
         static bool Key(KeyCode a,KeyCode b){return Input.GetKey(a)||Input.GetKey(b);}
         static MapPoint ClampMap(MapPoint p){
@@ -271,18 +280,26 @@ namespace MiddleEarth {
         }
 
         void RefreshWorld(){
+            float nextRelief=DisplayRelief(zoom);
+            bool reliefChanged=nextRelief!=reliefScale;
+            if(reliefChanged){
+                reliefScale=nextRelief;
+                terrainRoot.localScale=new Vector3(1,reliefScale,1);
+            }
+            bool rebased=false;
             if(origin.Distance(focus)>(zoom<2?.19:75)){
+                rebased=true;
                 origin=focus;
                 overviewRoot.localPosition=CloseWorld.Relative(new MapPoint(0,0),origin,0);
                 Shader.SetGlobalVector("_WorldMapOrigin",new Vector4((float)origin.East,(float)origin.North,0,0));
-                RefreshRoute();
             }
-            details.Update(focus,origin,zoom);
+            bool terrainChanged=details.Update(focus,origin,zoom);
             Physics.SyncTransforms();
+            if(rebased||reliefChanged||terrainChanged)RefreshRoute();
             Vector3 center=Relative(focus)+(followArmy&&zoom<.025f?Vector3.up*Metre*.95f:Vector3.zero);
             Vector3 at=center-Quaternion.Euler(CameraPitch,yaw,0)*Vector3.forward*zoom;
             MapPoint under=Geographic(at);
-            if(WorldMap.Contains(under))at.y=Mathf.Max(at.y,details.HeightAt(under)+.36f*Metre);
+            if(WorldMap.Contains(under))at.y=Mathf.Max(at.y,TerrainHeight(under)+.36f*Metre);
             view.nearClipPlane=Mathf.Clamp(zoom*.012f,.085f*Metre,9);
             view.farClipPlane=Mathf.Clamp(zoom*8+2,4,6500);
             view.transform.SetPositionAndRotation(at,Quaternion.LookRotation(center-at));
@@ -293,23 +310,42 @@ namespace MiddleEarth {
         }
 
         MapPoint Geographic(Vector3 local){return new MapPoint(origin.East+local.x,origin.North+local.z);}
-        Vector3 Relative(MapPoint point){return CloseWorld.Relative(point,origin,details.HeightAt(point));}
+        float TerrainHeight(MapPoint point){return details.HeightAt(point)*reliefScale;}
+        Vector3 Relative(MapPoint point){return CloseWorld.Relative(point,origin,TerrainHeight(point));}
 
         bool TryPick(Vector3 screen,out MapPoint point){
-            return TryPick(screen,out point,out _);
+            return TryPick(screen,out point,out _,out _);
         }
 
-        bool TryPick(Vector3 screen,out MapPoint point,out float altitude){
+        bool TryPick(Vector3 screen,out MapPoint point,out float altitude,out float grade){
             Ray ray=view.ScreenPointToRay(screen);
-            if(details.Raycast(ray,origin,view.farClipPlane,out RaycastHit hit)||
-                overviewCollider.Raycast(ray,out hit,view.farClipPlane)){
+            if(RaycastTerrain(ray,view.farClipPlane,out RaycastHit hit)){
                 point=Geographic(hit.point);
-                altitude=hit.point.y/Metre;
+                altitude=GroundAltitude(hit);
+                grade=GroundGrade(hit);
                 return WorldMap.Contains(point);
             }
             point=default;
             altitude=0;
+            grade=0;
             return false;
+        }
+
+        float GroundAltitude(RaycastHit hit){return hit.point.y/(Metre*reliefScale);}
+
+        float GroundGrade(RaycastHit hit){
+            float horizontal=new Vector2(hit.normal.x,hit.normal.z).magnitude;
+            return 100*horizontal/(Mathf.Max(.0001f,hit.normal.y)*reliefScale);
+        }
+
+        bool RaycastTerrain(Ray ray,float range,out RaycastHit hit){
+            bool found=details.Raycast(ray,origin,range,out hit);
+            if(overviewCollider.Raycast(ray,out RaycastHit overview,found?hit.distance:range)&&
+                !details.CoversOverview(Geographic(overview.point))){
+                hit=overview;
+                return true;
+            }
+            return found;
         }
 
         void Inspect(MapPoint point,int site){inspected=point;selectedSite=site;status="";}
@@ -382,6 +418,7 @@ namespace MiddleEarth {
             bool good=WorldMap.Sites.Length>=90&&overviewMesh.vertexCount==Columns*Rows&&
                 terrainMaterial.shader.isSupported&&WorldMap.MetresPerMapUnit==2500&&
                 overviewCollider.Raycast(new Ray(p+Vector3.up*10,Vector3.down),out RaycastHit hit,20)&&Mathf.Abs(hit.point.y-p.y)<.002f;
+            good&=CheckTerrainRelief();
             focus=focusGoal=home;
             zoom=zoomGoal=MinZoom*1.7f;
             followArmy=true;
@@ -389,7 +426,7 @@ namespace MiddleEarth {
             yield return null;
             Vector3 local=Relative(home);
             float cameraMetres=Vector3.Distance(view.transform.position,local)/Metre;
-            good&=close.HasSoldier&&close.VisibleSettlements>=1&&details.LocalVertexCount==16641&&cameraMetres<14&&
+            good&=reliefScale==1&&close.HasSoldier&&close.VisibleSettlements>=1&&details.LocalVertexCount==16641&&cameraMetres<14&&
                 Mathf.Abs(SoldierRig.HeightMetres-1.82f)<.001f;
             good&=close.LoadedMedievalModels==9&&close.PlacedMedievalModels>=5&&terrainMaterial.GetTexture("_Cobblestone")!=null;
             good&=details.Raycast(new Ray(local+Vector3.up*.05f,Vector3.down),origin,.1f,out RaycastHit closeHit)&&
@@ -412,6 +449,24 @@ namespace MiddleEarth {
             if(good)Debug.Log("MIDDLE_EARTH_SMOKE_PASS");
             else Debug.LogError("Middle-earth camera, terrain, or campaign smoke check failed.");
             Application.Quit(good?0:1);
+        }
+
+        bool CheckTerrainRelief(){
+            var crest=new MapPoint(510,604);
+            var valley=new MapPoint(600,604);
+            Vector3 peak=Relative(crest),low=Relative(valley);
+            bool hits=RaycastTerrain(new Ray(peak+Vector3.up*8,Vector3.down),16,out RaycastHit crestHit);
+            hits&=RaycastTerrain(new Ray(low+Vector3.up*8,Vector3.down),16,out RaycastHit valleyHit);
+            float range=GroundAltitude(crestHit)-GroundAltitude(valleyHit);
+            bool geometry=hits&&range>1500&&Mathf.Abs(GroundAltitude(crestHit)-(float)WorldMap.Sample(crest).Altitude)<1&&
+                crestHit.point.y-valleyHit.point.y>15&&GroundGrade(crestHit)>.1f&&GroundGrade(crestHit)<20;
+            var west=new MapPoint(427,604);
+            double uphill=TerrainRoutes.MovementCost(valley,crest),downhill=TerrainRoutes.MovementCost(crest,valley);
+            double crossRange=TerrainRoutes.MovementCost(west,valley);
+            bool marching=uphill>downhill&&crossRange>west.Distance(valley)*1.5;
+            Debug.Log($"MIDDLE_EARTH_RELIEF: {range:F0} m peak-to-valley; display {reliefScale:F0}x; " +
+                $"slope {GroundGrade(crestHit):F2}%; geometry {geometry}; slope-aware marching {marching}");
+            return geometry&&marching;
         }
 
         bool CheckCameraOrbit(MapPoint home){
@@ -438,7 +493,7 @@ namespace MiddleEarth {
             pitchRange&=CameraPitch==MinPitch;
             RefreshWorld();
             MapPoint under=Geographic(view.transform.position);
-            bool clearsTerrain=view.transform.position.y>=details.HeightAt(under)+.35f*Metre;
+            bool clearsTerrain=view.transform.position.y>=TerrainHeight(under)+.35f*Metre;
             bool fixedDistance=zoomGoal==distance;
             Debug.Log($"MIDDLE_EARTH_ORBIT: full turn {fullTurn}; pitch range {pitchRange}; fixed zoom {fixedDistance}; " +
                 $"terrain clearance {clearsTerrain}; ground pivot {targetsGround}; soldier tracking {followsSoldier}");
@@ -575,7 +630,7 @@ namespace MiddleEarth {
                 Conditions weather=WorldMap.Weather(inspected.East,inspected.North,campaign.Day);
                 GUI.Label(new Rect(detailRect.x+12,detailRect.y+6,detailRect.width-22,26),site?.Name??"Selected ground",section);
                 GUI.Label(new Rect(detailRect.x+12,detailRect.y+34,detailRect.width-22,22),
-                    $"{ground.Altitude:0} m   ·   {ground.Biome}   ·   {weather.Temperature:0} °C",small);
+                    $"{details.HeightAt(inspected)/Metre:0} m   ·   {ground.Biome}   ·   {weather.Temperature:0} °C",small);
                 GUI.Label(new Rect(detailRect.x+12,detailRect.y+57,detailRect.width-22,18),
                     site==null?weather.Sky.ToString():site.Region+"  ·  "+RealmName(campaign.Owner(selectedSite)),small);
             }
@@ -615,12 +670,11 @@ namespace MiddleEarth {
 
         void DrawElevation(){
             if(!hasProbe)return;
-            var rect=new Rect(Screen.width-195,Screen.height-51,178,34);
+            var rect=new Rect(Screen.width-244,Screen.height-51,227,34);
             if(rect.Overlaps(armyRect))rect.y=armyRect.y-45;
             Panel(rect);
-            string terrain=WorldMap.Sample(probePoint).Biome.ToString();
             GUI.Label(new Rect(rect.x+9,rect.y+6,rect.width-16,23),
-                $"Elevation {probeAltitude:N0} m  ·  {terrain}",small);
+                $"Elevation {probeAltitude:N0} m  ·  Slope {probeGrade:0.#}%",small);
         }
 
         void DrawAtlas(){

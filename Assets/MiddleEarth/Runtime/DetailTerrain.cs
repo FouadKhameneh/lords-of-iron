@@ -41,26 +41,27 @@ namespace MiddleEarth {
             region=new Patch("Regional terrain detail",parent,overview);
             local=new Patch("Ground terrain detail",parent,overview);
             ground=new Patch("Soldier-scale terrain detail",parent,overview);
-            region.Material.SetFloat("_ReliefNormals",1.7f);
-            local.Material.SetFloat("_ReliefNormals",1);
-            ground.Material.SetFloat("_ReliefNormals",1);
         }
 
-        public void Update(MapPoint focus,MapPoint origin,float zoom){
+        public bool Update(MapPoint focus,MapPoint origin,float zoom){
             bool regionVisible=zoom<10,localVisible=zoom<.48f,groundVisible=zoom<.023f;
+            bool changed=region.Object.activeSelf!=regionVisible||local.Object.activeSelf!=localVisible||
+                ground.Object.activeSelf!=groundVisible;
             region.Object.SetActive(regionVisible);
             local.Object.SetActive(localVisible);
             ground.Object.SetActive(groundVisible);
             if(regionVisible){
                 bool rebuilt=Refresh(region,focus,20,coarseHeight,false);
+                changed|=rebuilt;
                 Reposition(region,origin);
                 if(localVisible){
                     if(rebuilt)local.Width=0;
                     bool localRebuilt=Refresh(local,focus,.64,p=>Height(region,p,coarseHeight),true);
+                    changed|=localRebuilt;
                     Reposition(local,origin);
                     if(groundVisible){
                         if(localRebuilt)ground.Width=0;
-                        Refresh(ground,focus,.044,p=>Height(local,p,q=>Height(region,q,coarseHeight)),true);
+                        changed|=Refresh(ground,focus,.044,p=>Height(local,p,q=>Height(region,q,coarseHeight)),true);
                         Reposition(ground,origin);
                     }
                 }
@@ -68,6 +69,7 @@ namespace MiddleEarth {
             Clip(overview,region);
             Clip(region.Material,local);
             Clip(local.Material,ground);
+            return changed;
         }
 
         static void Reposition(Patch patch,MapPoint origin){
@@ -82,17 +84,27 @@ namespace MiddleEarth {
                 (float)(patch.Centre.East+half),(float)(patch.Centre.North+half)));
         }
 
-        public float HeightAt(MapPoint point){return Height(ground,point,p=>Height(local,p,q=>Height(region,q,coarseHeight)));}
+        public float HeightAt(MapPoint point){
+            if(TryHeight(ground,point,out float height)||TryHeight(local,point,out height)||
+                TryHeight(region,point,out height))return height;
+            return coarseHeight(point);
+        }
 
         static float Height(Patch patch,MapPoint p,Func<MapPoint,float> fallback){
-            if(!patch.Covers(p)||patch.Heights==null)return fallback(p);
+            return TryHeight(patch,p,out float height)?height:fallback(p);
+        }
+
+        static bool TryHeight(Patch patch,MapPoint p,out float height){
+            height=0;
+            if(!patch.Covers(p)||patch.Heights==null)return false;
             double east=(p.East-patch.Centre.East+patch.Width*.5)/patch.Width*(Resolution-1);
             double north=(p.North-patch.Centre.North+patch.Width*.5)/patch.Width*(Resolution-1);
             int col=Math.Min(Resolution-2,(int)east),row=Math.Min(Resolution-2,(int)north);
             int i=row*Resolution+col;
             float x=(float)(east-col),z=(float)(north-row);
-            return TriangleHeight(patch.Heights[i],patch.Heights[i+1],patch.Heights[i+Resolution],
+            height=TriangleHeight(patch.Heights[i],patch.Heights[i+1],patch.Heights[i+Resolution],
                 patch.Heights[i+Resolution+1],x,z);
+            return true;
         }
 
         public static float TriangleHeight(float a,float b,float c,float d,float x,float z){
@@ -167,16 +179,20 @@ namespace MiddleEarth {
         }
 
         public bool Raycast(Ray ray,MapPoint origin,float range,out RaycastHit hit){
-            if(ground.Object.activeSelf&&ground.Collider.Raycast(ray,out hit,range))return true;
-            if(local.Object.activeSelf&&local.Collider.Raycast(ray,out hit,range)){
-                return !ground.Covers(new MapPoint(origin.East+hit.point.x,origin.North+hit.point.z));
-            }
-            if(region.Object.activeSelf&&region.Collider.Raycast(ray,out hit,range)){
-                return !local.Covers(new MapPoint(origin.East+hit.point.x,origin.North+hit.point.z));
-            }
             hit=default;
-            return false;
+            bool found=ground.Object.activeSelf&&ground.Collider.Raycast(ray,out hit,range);
+            found=RaycastPatch(local,ground,ray,origin,range,ref hit,found)||found;
+            return RaycastPatch(region,local,ray,origin,range,ref hit,found)||found;
         }
+
+        bool RaycastPatch(Patch patch,Patch finer,Ray ray,MapPoint origin,float range,ref RaycastHit nearest,bool found){
+            if(!patch.Object.activeSelf||!patch.Collider.Raycast(ray,out RaycastHit hit,found?nearest.distance:range)||
+                finer.Covers(new MapPoint(origin.East+hit.point.x,origin.North+hit.point.z)))return false;
+            nearest=hit;
+            return true;
+        }
+
+        public bool CoversOverview(MapPoint point){return region.Covers(point);}
 
         public void Dispose(){
             foreach(Patch patch in new[]{region,local,ground}){

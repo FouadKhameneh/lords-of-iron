@@ -3,7 +3,6 @@ Shader "MiddleEarth/CampaignTerrain" {
         _Overlay ("Map Overlay", Range(0,1)) = 0
         _Cutout ("Detail Coverage", Float) = 0
         _CutBounds ("Detail Bounds", Vector) = (0,0,0,0)
-        _ReliefNormals ("Relief Lighting", Float) = 28
         _HasCobblestone ("Scanned paving installed", Float) = 0
         _Cobblestone ("Scanned cobblestone", 2D) = "white" {}
     }
@@ -16,7 +15,7 @@ Shader "MiddleEarth/CampaignTerrain" {
             #pragma fragment Frag
             #include "UnityCG.cginc"
 
-            float _Overlay, _Cutout, _ReliefNormals, _HasCobblestone;
+            float _Overlay, _Cutout, _HasCobblestone;
             sampler2D _Cobblestone;
             float4 _CutBounds, _WorldMapOrigin, _CampaignWeather;
             struct Vertex {
@@ -69,10 +68,9 @@ Shader "MiddleEarth/CampaignTerrain" {
                 return dot(float3(x,y,z),weights);
             }
             fixed4 Frag(Fragment input) : SV_Target {
-                float3 n=input.normal;
-                float3 normal=normalize(float3(n.x*_ReliefNormals,n.y,n.z*_ReliefNormals));
+                float3 normal=normalize(input.normal);
                 float3 p=input.world;
-                float3 sun=normalize(float3(-.59,.64,.43));
+                float3 sun=normalize(float3(-.72,.43,.55));
                 float3 eye=normalize(_WorldSpaceCameraPos-p);
                 p.xz+=_WorldMapOrigin.xy;
                 float inside=min(min(p.x-_CutBounds.x,p.z-_CutBounds.y),min(_CutBounds.z-p.x,_CutBounds.w-p.z));
@@ -104,7 +102,7 @@ Shader "MiddleEarth/CampaignTerrain" {
                 float3 land=lerp(soil,exposed,stone*(1-input.surface.z*.86));
                 land=lerp(land,float3(.79,.83,.85)*(.95+.17*ground),input.surface.z*smoothstep(.42,.89,normal.y));
                 land*=(.92+grit*.16)*(.80+rubble*.21+closeGrit*.16+fineGrain*.12);
-                land*=float3(.55,.62,.69)+diffuse*float3(.55,.49,.38);
+                land*=float3(.42,.49,.57)+diffuse*float3(.82,.73,.57);
 
                 float wind=Noise(p.xz*.045);
                 float wave=sin(dot(p.xz,float2(.56,.30))+_Time.y*.8+wind*6);

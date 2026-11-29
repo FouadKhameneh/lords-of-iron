@@ -3,7 +3,9 @@ using System.Collections.Generic;
 
 namespace MiddleEarth {
     public sealed class TerrainRoutes {
-        const double CampaignSlopeWeight=.034;
+        const double SampleInterval=.38,MaxGrade=.12;
+        // A march budget includes fatigue as well as distance. Descents still take time.
+        const double ClimbCost=155,DescentCost=113;
         const int Step=4, Columns=WorldMap.Width/Step+1, Rows=WorldMap.Depth/Step+1, Count=Columns*Rows;
         static readonly int[] East={-1,0,1,-1,1,-1,0,1};
         static readonly int[] North={-1,-1,-1,0,0,1,1,1};
@@ -11,29 +13,29 @@ namespace MiddleEarth {
         readonly bool[] impassable=new bool[Count];
         readonly bool[] known=new bool[Count];
 
-        public static double TravelCost(MapPoint a,MapPoint b){
+        public static double TravelCost(MapPoint a,MapPoint b){return LegCost(a,b,true);}
+
+        public static double MovementCost(MapPoint a,MapPoint b){return LegCost(a,b,false);}
+
+        static double LegCost(MapPoint a,MapPoint b,bool checkAccess){
             double length=a.Distance(b);
             if(length<.00001)return 0;
-            int samples=(int)Math.Ceiling(length/.38);
+            int samples=(int)Math.Ceiling(length/SampleInterval);
             double step=length/samples;
             Land previous=WorldMap.Sample(a);
             double cost=0;
             for(int i=1;i<=samples;i++){
                 MapPoint point=a.Towards(b,(double)i/samples);
                 Land ground=WorldMap.Sample(point);
-                if(!WorldMap.Passable(point,ground))return double.PositiveInfinity;
-                double grade=Math.Abs(ground.Altitude-previous.Altitude)*CampaignSlopeWeight/step;
-                if(grade>2.35)return double.PositiveInfinity;
-                cost+=step*Surface(ground)*(1+grade*1.65);
+                double rise=(ground.Altitude-previous.Altitude)*WorldMap.HeightScale;
+                if(checkAccess&&(!WorldMap.Passable(point,ground)||Math.Abs(rise)>step*MaxGrade))
+                    return double.PositiveInfinity;
+                double distance=Math.Sqrt(step*step+rise*rise);
+                double effort=rise>=0?rise*ClimbCost:-rise*DescentCost;
+                cost+=(distance+effort)*(Surface(previous)+Surface(ground))*.5;
                 previous=ground;
             }
             return cost;
-        }
-
-        public static double MovementCost(MapPoint start,MapPoint end){
-            double distance=start.Distance(end);
-            return (distance+Math.Abs(WorldMap.Sample(start).Altitude-WorldMap.Sample(end).Altitude)*
-                CampaignSlopeWeight*1.65)*Surface(WorldMap.Sample(start.Towards(end,.5)));
         }
 
         static double Surface(Land ground){
@@ -54,8 +56,8 @@ namespace MiddleEarth {
             double direct=TravelCost(start,destination);
             if(direct<=start.Distance(destination)*1.12)return new[]{destination};
 
-            var from=Connections(start);
-            var to=Connections(destination);
+            var from=Connections(start,false);
+            var to=Connections(destination,true);
             if(from.Count==0||to.Count==0)return Array.Empty<MapPoint>();
             var costs=new double[Count];
             var parents=new int[Count];
@@ -120,7 +122,7 @@ namespace MiddleEarth {
             return edgeCosts[index];
         }
 
-        Dictionary<int,double> Connections(MapPoint p){
+        Dictionary<int,double> Connections(MapPoint p,bool entering){
             int x=(int)Math.Round(p.East/Step),z=(int)Math.Round(p.North/Step);
             var nearby=new Dictionary<int,double>();
             for(int nz=Math.Max(0,z-2);nz<=Math.Min(Rows-1,z+2);nz++){
@@ -128,9 +130,8 @@ namespace MiddleEarth {
                     int node=nz*Columns+nx;
                     if(!Passable(node))continue;
                     MapPoint anchor=Point(node);
-                    double outward=TravelCost(p,anchor),inward=TravelCost(anchor,p);
-                    if(!double.IsPositiveInfinity(outward)&&!double.IsPositiveInfinity(inward))
-                        nearby.Add(node,Math.Max(outward,inward));
+                    double cost=entering?TravelCost(anchor,p):TravelCost(p,anchor);
+                    if(!double.IsPositiveInfinity(cost))nearby.Add(node,cost);
                 }
             }
             return nearby;

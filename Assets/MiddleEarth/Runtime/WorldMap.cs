@@ -176,6 +176,11 @@ namespace MiddleEarth {
             return Smooth(1-Distance(x,z,line)/width);
         }
 
+        static double Landform(double x,double z,double east,double north,double width,double depth){
+            if(Math.Abs(x-east)>=width||Math.Abs(z-north)>=depth)return 0;
+            return Smooth(1-Ellipse(x,z,east,north,width,depth));
+        }
+
         public static Land Sample(double x,double z){
             double broad=Noise(x/95,z/95,8),detail=Noise(x/12,z/12,32);
             double coast=z>245?Mix(246,132,Smooth((z-245)/190)):Mix(711,246,Smooth(z/245));
@@ -203,6 +208,10 @@ namespace MiddleEarth {
             double flutes=1-Math.Abs(Noise(rx/15,rz/20,31)*2-1);
             double cliffs=1-Math.Abs(Noise(rx/5,rz/7,56)*2-1);
             double relief=ridge*(.69+.37*flutes*flutes+.08*cliffs);
+            // Cut smaller spurs and gullies into the ranges while leaving the passes low.
+            double spurs=Noise(x/4.6,z/5.8,84);
+            double gullies=1-Math.Abs(Noise(x/1.55,z/2.1,63)*2-1);
+            relief+=ridge/3060*((spurs-.4)*420-gullies*gullies*135);
             double baseHeight=53+broad*broad*350+62*detail+22*Noise(x/3.8,z/4.6,94);
             double elevation=(baseHeight+relief)*Smooth(shore/37);
             double mordorEdge=Ellipse(x,z,966,188,133,110)+(broad-.5)*.17;
@@ -214,6 +223,10 @@ namespace MiddleEarth {
             double river=Math.Min(Distance(meanderX,meanderZ,Anduin),Math.Min(Distance(meanderX,meanderZ,Greyflood)*1.4,Distance(meanderX,meanderZ,Running)*1.5));
             double valley=(1-Smooth(river/25))*(1-Smooth(ridge/1750));
             elevation=Mix(elevation,(29+z*.19)*Smooth(shore/20),valley*.94);
+            // Local elevation around the White City, Edoras and the cone of Mount Doom.
+            elevation+=135*Landform(x,z,737.72,175.18,1.34,.83);
+            elevation+=76*Landform(x,z,576,231,.54,.37);
+            elevation+=340*Landform(x,z,909,219,1.4,1.2)-96*Landform(x,z,909,219,.26,.23);
             double riverWater=(1-Smooth((river-1.2)/3.3))*(1-Smooth((ridge-950)/250));
             double damp=Clamp(.25+.54*broad+.35*(1-Smooth(river/50))-.25*Smooth((x-800)/380),0,1);
             double forestX=x+(Noise(x/38,z/53,113)-.5)*35+(detail-.5)*12;
