@@ -10,8 +10,8 @@ Open this project in **Unity 6000.0.40f1**. Select **Middle-earth → Open Campa
 | --- | --- |
 | **Home** or **Sky** | Return to the continental view |
 | **F** or **Soldier** | Follow a soldier in the selected formation |
-| Hold middle mouse and drag | Drag up to zoom in or down to zoom out. The elevation readout holds the point where the drag began |
-| Mouse wheel | Also zooms |
+| Hold middle mouse and drag | Left or right orbits 360° around the starting terrain point. Up or down tilts from near the horizon to nearly overhead. In Soldier view the camera stays on the soldier |
+| Mouse wheel | Zoom without changing the orbit angle after a manual tilt |
 | Hover over terrain | Read the elevation at the visible surface |
 | WASD or right drag | Pan |
 | Shift + right drag | Orbit and tilt |
@@ -41,4 +41,4 @@ The 95-place catalogue covers the campaign extent, with villages in the Shire an
 
 Models from the [Kenney Fantasy Town Kit](https://kenney.nl/assets/fantasy-town-kit) furnish settlements with carts, market stalls, lanterns, fences, fountains, stonework, rocks and trees. The [Poly Haven Cobblestone Floor 001](https://polyhaven.com/a/cobblestone_floor_001) scan by Rob Tuytel supplies stone paving at its 2.4 m texture scale. Both assets use CC0. See `Assets/MiddleEarth/Resources/Medieval/AssetCredits.txt`.
 
-Select **Middle-earth → Build Windows x64** to produce `Builds/Windows/MiddleEarth.exe`. Launch it with `--middle-earth-smoke` to check camera scale, terrain collision, imported models, off-road marches, water rejection, and orders and time advancement after victory.
+Select **Middle-earth → Build Windows x64** to produce `Builds/Windows/MiddleEarth.exe`. Launch it with `--middle-earth-smoke` to check camera scale and orbit, terrain collision, imported models, off-road marches, water rejection, and orders and time advancement after victory.

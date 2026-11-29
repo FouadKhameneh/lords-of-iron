@@ -11,6 +11,7 @@ namespace MiddleEarth {
         enum Layer { Terrain, Realms, Weather }
         const int Columns=601,Rows=401,Spacing=2;
         const float MinZoom=.0012f,MaxZoom=2200,Metre=(float)WorldMap.HeightScale;
+        const float MinPitch=2,MaxPitch=89;
         static readonly MapPoint FirstView=new MapPoint(690,340);
         static readonly Color Gold=new Color(.91f,.77f,.50f);
         static readonly Color Ivory=new Color(.92f,.90f,.82f);
@@ -45,12 +46,12 @@ namespace MiddleEarth {
         Host selectedHost;
         int selectedSite=WorldMap.MinasTirith;
         MapPoint inspected=WorldMap.Position(WorldMap.MinasTirith),focus=FirstView,focusGoal=FirstView,origin;
-        float zoom=615,zoomGoal=615,yaw,pitchOffset,animationStart=-2;
-        bool flying,followArmy,dragging,dragged,zoomDragging,atlasOpen,labels=true,help,hasProbe;
+        float zoom=615,zoomGoal=615,yaw,animationStart=-2;
+        float? manualPitch;
+        bool flying,followArmy,dragging,dragged,orbitDragging,atlasOpen,labels=true,help,hasProbe;
         Layer layer;
         Vector3 dragStart;
-        float previousZoomY;
-        MapPoint probePoint,zoomAnchor;
+        MapPoint probePoint,orbitAnchor;
         float probeAltitude;
         string status="",search="";
         Vector2 atlasScroll;
@@ -186,51 +187,33 @@ namespace MiddleEarth {
             Vector3 mouse=Input.mousePosition;
             bool overHud=OverHud(new Vector2(mouse.x,Screen.height-mouse.y));
             float wheel=overHud?0:Input.mouseScrollDelta.y;
+            float mouseX=Input.GetAxisRaw("Mouse X"),mouseY=Input.GetAxisRaw("Mouse Y");
             if(Input.GetMouseButtonDown(2)&&!overHud){
-                zoomDragging=true;
-                previousZoomY=mouse.y;
-                if(TryPick(mouse,out MapPoint target,out float altitude)){
-                    probePoint=zoomAnchor=target;
-                    probeAltitude=altitude;
-                    hasProbe=true;
-                }else{
-                    zoomAnchor=focus;
-                    hasProbe=false;
-                }
+                orbitDragging=true;
+                hasProbe=TryPick(mouse,out probePoint,out probeAltitude);
+                orbitAnchor=hasProbe?probePoint:focus;
                 dragging=false;
             }
-            if(zoomDragging&&Input.GetMouseButton(2)){
-                float pixels=mouse.y-previousZoomY;
-                previousZoomY=mouse.y;
-                if(Mathf.Abs(pixels)>.01f){
-                    zoomGoal=DragZoom(zoomGoal,pixels);
-                    if(!followArmy&&pixels>0){
-                        focusGoal=focusGoal.Towards(zoomAnchor,Mathf.Clamp01(pixels*.007f));
-                        flying=true;
-                    }
-                }
-            }else if(!Input.GetMouseButton(2)){
-                zoomDragging=false;
-            }
-            if(wheel!=0&&!zoomDragging){
-                if(wheel>0&&!followArmy&&TryPick(mouse,out MapPoint target)){
+            if(!Input.GetMouseButton(2))orbitDragging=false;
+            if(orbitDragging&&(mouseX!=0||mouseY!=0))OrbitAround(orbitAnchor,mouseX*4,mouseY*2.1f);
+            if(wheel!=0){
+                if(wheel>0&&!orbitDragging&&!followArmy&&TryPick(mouse,out MapPoint target)){
                     focusGoal=focusGoal.Towards(target,.26);
                     flying=true;
                 }
                 zoomGoal=Mathf.Clamp(zoomGoal*Mathf.Pow(.72f,wheel),MinZoom,MaxZoom);
             }
-            if(Input.GetMouseButtonDown(1)&&!zoomDragging){dragging=!overHud;dragged=false;dragStart=mouse;}
+            if(Input.GetMouseButtonDown(1)&&!orbitDragging){dragging=!overHud;dragged=false;dragStart=mouse;}
             if(dragging&&Input.GetMouseButton(1))dragged|=(mouse-dragStart).sqrMagnitude>16;
             float lateral=(Key(KeyCode.D,KeyCode.RightArrow)?1:0)-(Key(KeyCode.A,KeyCode.LeftArrow)?1:0);
             float forward=(Key(KeyCode.W,KeyCode.UpArrow)?1:0)-(Key(KeyCode.S,KeyCode.DownArrow)?1:0);
-            if(atlasOpen)lateral=forward=0;
+            if(atlasOpen||orbitDragging)lateral=forward=0;
             if(dragging&&dragged){
                 if(Key(KeyCode.LeftShift,KeyCode.RightShift)){
-                    yaw+=Input.GetAxisRaw("Mouse X")*4;
-                    pitchOffset=Mathf.Clamp(pitchOffset-Input.GetAxisRaw("Mouse Y")*2.1f,-34,43);
+                    RotateCamera(mouseX*4,-mouseY*2.1f);
                 }else{
-                    lateral-=Input.GetAxisRaw("Mouse X")*.32f;
-                    forward-=Input.GetAxisRaw("Mouse Y")*.32f;
+                    lateral-=mouseX*.32f;
+                    forward-=mouseY*.32f;
                 }
             }
             if(lateral!=0||forward!=0){
@@ -257,7 +240,7 @@ namespace MiddleEarth {
                 if(focus.Distance(focusGoal)<.00008){focus=focusGoal;flying=followArmy;}
             }
             RefreshWorld();
-            if(!zoomDragging)hasProbe=!overHud&&TryPick(mouse,out probePoint,out probeAltitude);
+            if(!orbitDragging)hasProbe=!overHud&&TryPick(mouse,out probePoint,out probeAltitude);
             if(Input.GetMouseButtonUp(1)&&dragging){
                 dragging=false;
                 if(!dragged&&!overHud&&TryPick(mouse,out MapPoint world)){
@@ -267,9 +250,20 @@ namespace MiddleEarth {
             }
         }
 
-        static float DragZoom(float current,float pixels){
-            return Mathf.Clamp(current*Mathf.Exp(-pixels*.014f),MinZoom,MaxZoom);
+        void OrbitAround(MapPoint target,float turn,float tilt){
+            if(!followArmy){
+                focusGoal=target;
+                flying=true;
+            }
+            RotateCamera(turn,tilt);
         }
+
+        void RotateCamera(float turn,float tilt){
+            yaw=Mathf.Repeat(yaw+turn,360);
+            manualPitch=Mathf.Clamp(CameraPitch+tilt,MinPitch,MaxPitch);
+        }
+
+        float CameraPitch=>manualPitch??Mathf.Lerp(12,63,Mathf.InverseLerp(-2.5f,2.5f,Mathf.Log10(zoom)));
 
         static bool Key(KeyCode a,KeyCode b){return Input.GetKey(a)||Input.GetKey(b);}
         static MapPoint ClampMap(MapPoint p){
@@ -285,10 +279,8 @@ namespace MiddleEarth {
             }
             details.Update(focus,origin,zoom);
             Physics.SyncTransforms();
-            float t=Mathf.InverseLerp(-2.5f,2.5f,Mathf.Log10(zoom));
-            float pitch=Mathf.Clamp(Mathf.Lerp(12,63,t)+pitchOffset,4,88);
             Vector3 center=Relative(focus)+(followArmy&&zoom<.025f?Vector3.up*Metre*.95f:Vector3.zero);
-            Vector3 at=center-Quaternion.Euler(pitch,yaw,0)*Vector3.forward*zoom;
+            Vector3 at=center-Quaternion.Euler(CameraPitch,yaw,0)*Vector3.forward*zoom;
             MapPoint under=Geographic(at);
             if(WorldMap.Contains(under))at.y=Mathf.Max(at.y,details.HeightAt(under)+.36f*Metre);
             view.nearClipPlane=Mathf.Clamp(zoom*.012f,.085f*Metre,9);
@@ -326,7 +318,8 @@ namespace MiddleEarth {
             zoomGoal=distance;
             flying=true;
             followArmy=follow;
-            pitchOffset=0;
+            manualPitch=null;
+            orbitDragging=false;
         }
         void FocusSoldier(){
             if(selectedHost==null){status="Select an allied army.";return;}
@@ -399,12 +392,12 @@ namespace MiddleEarth {
             good&=close.HasSoldier&&close.VisibleSettlements>=1&&details.LocalVertexCount==16641&&cameraMetres<14&&
                 Mathf.Abs(SoldierRig.HeightMetres-1.82f)<.001f;
             good&=close.LoadedMedievalModels==9&&close.PlacedMedievalModels>=5&&terrainMaterial.GetTexture("_Cobblestone")!=null;
-            good&=DragZoom(1,100)<1&&DragZoom(1,-100)>1&&DragZoom(1,10000)==MinZoom&&DragZoom(1,-10000)==MaxZoom;
             good&=details.Raycast(new Ray(local+Vector3.up*.05f,Vector3.down),origin,.1f,out RaycastHit closeHit)&&
                 Mathf.Abs(closeHit.point.y-local.y)<.001f;
             Debug.Log($"MIDDLE_EARTH_SCALE: {WorldMap.Sites.Length} places; {cameraMetres:F2} m camera; " +
                 $"{details.LocalVertexCount} near vertices; soldier {close.HasSoldier}; settlements {close.VisibleSettlements}; " +
                 $"assets {close.LoadedMedievalModels}/{close.PlacedMedievalModels}; scale checks {good}");
+            good&=CheckCameraOrbit(home);
             var footsteps=new MapPoint(home.East+2.5*WorldMap.HeightScale,home.North+1.0*WorldMap.HeightScale);
             good&=campaign.March(selectedHost,footsteps);
             campaign.Advance();
@@ -417,8 +410,43 @@ namespace MiddleEarth {
             good&=selectedHost.Position.Distance(clearing)<.01&&!campaign.March(selectedHost,new MapPoint(50,350));
             good&=CheckVictoryContinuation();
             if(good)Debug.Log("MIDDLE_EARTH_SMOKE_PASS");
-            else Debug.LogError("Middle-earth scale, terrain, or open-ground smoke check failed.");
+            else Debug.LogError("Middle-earth camera, terrain, or campaign smoke check failed.");
             Application.Quit(good?0:1);
+        }
+
+        bool CheckCameraOrbit(MapPoint home){
+            float distance=zoomGoal;
+            MapPoint nearby=new MapPoint(home.East+5*WorldMap.HeightScale,home.North);
+            OrbitAround(nearby,0,60);
+            bool followsSoldier=followArmy&&focusGoal.Distance(home)<.001;
+            followArmy=false;
+            OrbitAround(nearby,0,0);
+            bool targetsGround=focusGoal.Distance(nearby)<.00001;
+            focus=focusGoal;
+            RefreshWorld();
+            Vector3 pivot=Relative(nearby),start=view.transform.position-pivot;
+            bool fullTurn=true;
+            for(int side=1;side<=4;side++){
+                OrbitAround(nearby,90,0);
+                RefreshWorld();
+                Vector3 expected=Quaternion.Euler(0,side*90,0)*start;
+                fullTurn&=Vector3.Distance(view.transform.position-pivot,expected)<.05f*Metre;
+            }
+            OrbitAround(nearby,0,180);
+            bool pitchRange=CameraPitch==MaxPitch;
+            OrbitAround(nearby,0,-180);
+            pitchRange&=CameraPitch==MinPitch;
+            RefreshWorld();
+            MapPoint under=Geographic(view.transform.position);
+            bool clearsTerrain=view.transform.position.y>=details.HeightAt(under)+.35f*Metre;
+            bool fixedDistance=zoomGoal==distance;
+            Debug.Log($"MIDDLE_EARTH_ORBIT: full turn {fullTurn}; pitch range {pitchRange}; fixed zoom {fixedDistance}; " +
+                $"terrain clearance {clearsTerrain}; ground pivot {targetsGround}; soldier tracking {followsSoldier}");
+            followArmy=true;
+            focus=focusGoal=home;
+            manualPitch=null;
+            RefreshWorld();
+            return fullTurn&&pitchRange&&fixedDistance&&clearsTerrain&&targetsGround&&followsSoldier;
         }
 
         static bool CheckVictoryContinuation(){
@@ -580,7 +608,7 @@ namespace MiddleEarth {
             GUI.Label(new Rect(armyRect.xMax-117,y+35,108,20),scale,small);
             string outcome=campaign.OutcomeDay<0?"":(campaign.Won?"Victory":"Defeat")+$" on day {campaign.OutcomeDay+1} · Free play";
             string feedback=string.IsNullOrEmpty(status)?
-                (outcome.Length>0?outcome:"Right-click to march  ·  Middle-drag to zoom  ·  Hover to read elevation"):status;
+                (outcome.Length>0?outcome:"Right-click to march  ·  Middle-drag to orbit  ·  Scroll to zoom"):status;
             GUI.Label(new Rect(x,armyRect.yMax-21,w-18,18),feedback,small);
             if(outcome.Length>0)GUI.Label(new Rect(Screen.width-198,83,187,20),outcome,small);
         }
@@ -620,7 +648,7 @@ namespace MiddleEarth {
             var rect=new Rect(Screen.width*.5f-220,94,440,113);
             Panel(rect);
             GUI.Label(new Rect(rect.x+14,rect.y+8,410,98),
-                "Hold middle mouse and drag up to zoom in, down to zoom out.\nHover over terrain for elevation. Right-click to march.\nWASD pans  ·  Shift + right-drag orbits  ·  F follows a soldier\nHome shows the map  ·  Space advances the day.",body);
+                "Middle-drag left or right to orbit and up or down to tilt.\nScroll to zoom. Hover over terrain for elevation.\nWASD pans  ·  Right-click marches  ·  F follows a soldier\nHome shows the map  ·  Space advances the day.",body);
         }
 
         static string RealmName(Realm realm){
