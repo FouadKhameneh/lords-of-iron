@@ -25,44 +25,47 @@ namespace MiddleEarth {
 
         public int Count { get { return models.Count; } }
 
-        public int Dress(Site site,Transform parent,Func<float,float,float> ground){
-            int count=0;
+        public List<Transform> Dress(Site site,Transform parent,Func<float,float,float> ground){
+            var anchors=new List<Transform>();
+            void Add(string name,float x,float z,float size,float heading){
+                Transform anchor=Place(name,parent,ground,x,z,size,heading);
+                if(anchor!=null)anchors.Add(anchor);
+            }
             if(site.Style==BuildingStyle.Ruin||site.Style==BuildingStyle.Mordor){
-                count+=Place("wall-block",parent,ground,-9,18,2.15f,18);
-                count+=Place("rock-large",parent,ground,14,-17,1.75f,67);
-                count+=Place("rock-large",parent,ground,-26,22,1.33f,127);
-                return count;
+                Add("wall-block",-9,18,2.15f,18);
+                Add("rock-large",14,-17,1.75f,67);
+                Add("rock-large",-26,22,1.33f,127);
+                return anchors;
             }
             if(site.Style==BuildingStyle.Dwarven){
-                count+=Place("cart",parent,ground,-8,-13,2.4f,-22);
-                count+=Place("rock-large",parent,ground,17,-17,2.75f,63);
-                count+=Place("lantern",parent,ground,5,-20,1.7f,0);
-                return count;
+                Add("cart",-8,-13,2.4f,-22);
+                Add("rock-large",17,-17,2.75f,63);
+                Add("lantern",5,-20,1.7f,0);
+                return anchors;
             }
             if(site.Size==PlaceSize.Fort){
-                count+=Place("cart",parent,ground,15,-20,2.4f,-22);
-                count+=Place("wall-block",parent,ground,-14,-18,1.7f,15);
-                count+=Place("lantern",parent,ground,8,-25,1.7f,0);
-                return count;
+                Add("cart",15,-20,2.4f,-22);
+                Add("wall-block",-14,-18,1.7f,15);
+                Add("lantern",8,-25,1.7f,0);
+                return anchors;
             }
-            count+=Place("cart",parent,ground,-6,10,2.45f,39);
-            count+=Place("lantern",parent,ground,6,-9,2.28f,8);
-            count+=Place("fence",parent,ground,-17,4,2.8f,92);
-            if(site.Style!=BuildingStyle.Hobbit)
-                count+=Place("stall-green",parent,ground,11,14,3.45f,-22);
+            Add("cart",-6,10,2.45f,39);
+            Add("lantern",6,-9,2.28f,8);
+            Add("fence",-17,4,2.8f,92);
+            if(site.Style!=BuildingStyle.Hobbit)Add("stall-green",11,14,3.45f,-22);
             if(site.Size==PlaceSize.Town||site.Size==PlaceSize.City){
-                count+=Place("stall-red",parent,ground,-13,22,3.65f,30);
-                count+=Place("fountain-round",parent,ground,18,-16,4.4f,0);
+                Add("stall-red",-13,22,3.65f,30);
+                Add("fountain-round",18,-16,4.4f,0);
             }
-            count+=Place("tree-high-round",parent,ground,-9,-22,site.Style==BuildingStyle.Elven?12:6,48);
-            return count;
+            Add("tree-high-round",-9,-22,site.Style==BuildingStyle.Elven?12:6,48);
+            return anchors;
         }
 
-        int Place(string name,Transform parent,Func<float,float,float> ground,float x,float z,float size,float heading){
-            if(!models.TryGetValue(name,out GameObject template))return 0;
+        Transform Place(string name,Transform parent,Func<float,float,float> ground,float x,float z,float size,float heading){
+            if(!models.TryGetValue(name,out GameObject template))return null;
             GameObject instance=UnityEngine.Object.Instantiate(template,Vector3.zero,Quaternion.identity);
             var renderers=instance.GetComponentsInChildren<MeshRenderer>();
-            if(renderers.Length==0){UnityEngine.Object.Destroy(instance);return 0;}
+            if(renderers.Length==0){UnityEngine.Object.Destroy(instance);return null;}
             Bounds bounds=renderers[0].bounds;
             foreach(MeshRenderer renderer in renderers){
                 bounds.Encapsulate(renderer.bounds);
@@ -71,7 +74,7 @@ namespace MiddleEarth {
                 renderer.sharedMaterials=surfaces;
             }
             float longest=Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
-            if(longest<.0001f){UnityEngine.Object.Destroy(instance);return 0;}
+            if(longest<.0001f){UnityEngine.Object.Destroy(instance);return null;}
             var anchor=new GameObject(name).transform;
             anchor.SetParent(parent,false);
             anchor.localPosition=new Vector3(x,ground(x,z),z);
@@ -83,7 +86,7 @@ namespace MiddleEarth {
             instance.transform.localPosition=-pivot*scale;
             instance.transform.localRotation=Quaternion.identity;
             instance.transform.localScale=initialScale*scale;
-            return 1;
+            return anchor;
         }
 
         public void Dispose(){if(material!=null)UnityEngine.Object.Destroy(material);}

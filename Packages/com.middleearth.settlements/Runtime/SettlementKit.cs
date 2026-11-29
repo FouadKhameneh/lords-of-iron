@@ -19,11 +19,11 @@ namespace MiddleEarth.Settlements {
                 Fort(kit,style,ground,name);
             }else if(name=="Minas Tirith"){
                 for(int i=0;i<7;i++){
-                    float ring=145-i*17, y=ground(0,0);
+                    float ring=145-i*17,z=15+i*5;
                     Wall(kit,ring,12+i*3,14,ground,new Color(.76f,.75f,.69f));
-                    PointedTower(kit,new Vector3(0,y+14+i*3,15+i*5),8+i*.2f,14+i*3,wall,roof);
+                    PointedTower(kit,new Vector3(0,ground(0,z),z),8+i*.2f,28+i*6,wall,roof,ground);
                 }
-                PointedTower(kit,new Vector3(0,ground(0,0)+35,35),14,42,Color.white,roof);
+                PointedTower(kit,new Vector3(0,ground(0,35),35),14,77,Color.white,roof,ground);
             }else if(size==PlaceSize.City||style==BuildingStyle.Ruin){
                 Wall(kit,radius*.83f,style==BuildingStyle.Ruin?2.6f:7.0f,12,ground,wall);
             }
@@ -33,21 +33,31 @@ namespace MiddleEarth.Settlements {
                 float distance=18+radius*Mathf.Sqrt((i+.5f)/count)*.82f;
                 float x=Mathf.Cos(angle)*distance+(i%2==0?4:-4),z=Mathf.Sin(angle)*distance;
                 if(size==PlaceSize.Fort&&i>5)break;
-                if(style==BuildingStyle.Hobbit)HobbitDoor(kit,new Vector3(x,ground(x,z),z),random);
+                if(style==BuildingStyle.Hobbit)HobbitDoor(kit,new Vector3(x,ground(x,z-4.3f),z),random,ground);
                 else if(style==BuildingStyle.Ruin){
                     float height=Next(random,.9f,4.6f);
-                    kit.Box(new Vector3(x,ground(x,z)+height*.35f,z),new Vector3(8,height,2),wall*.74f);
-                    if(i%3==0)kit.Box(new Vector3(x+4,ground(x+4,z)+height*.5f,z+3),new Vector3(2,height,8),wall*.81f);
+                    kit.GroundedBox(new Vector3(x,ground(x,z)+height*.35f,z),new Vector3(8,height,2),wall*.74f,ground);
+                    if(i%3==0)kit.GroundedBox(new Vector3(x+4,ground(x+4,z+3)+height*.5f,z+3),
+                        new Vector3(2,height,8),wall*.81f,ground);
                 }else{
                     float width=Next(random,5.5f,10.2f),depth=Next(random,7.5f,14),height=Next(random,3.0f,5.6f);
                     var at=new Vector3(x,ground(x,z),z);
-                    House(kit,at,width,depth,height,wall*Next(random,.81f,1.08f),roof*Next(random,.8f,1.10f));
+                    House(kit,at,width,depth,height,wall*Next(random,.81f,1.08f),roof*Next(random,.8f,1.10f),ground);
                 }
             }
             if(style==BuildingStyle.Harbour){
                 for(int i=0;i<4;i++){
                     float x=-45+i*24;
-                    kit.Box(new Vector3(x,ground(x,-90)+1,-101),new Vector3(7,1,35),new Color(.37f,.30f,.23f));
+                    float deck=ground(x,-90)+1;
+                    Color wood=new Color(.37f,.30f,.23f);
+                    kit.Box(new Vector3(x,deck,-101),new Vector3(7,1,35),wood);
+                    foreach(float east in new[]{x-2.8f,x+2.8f}){
+                        foreach(float north in new[]{-88f,-101f,-114f}){
+                            float foot=ground(east,north)-.4f,top=deck-.25f;
+                            if(foot<top)kit.Box(new Vector3(east,(foot+top)*.5f,north),
+                                new Vector3(.8f,top-foot,.8f),wood*.8f);
+                        }
+                    }
                 }
             }
             return kit.ToMesh(name);
@@ -55,8 +65,9 @@ namespace MiddleEarth.Settlements {
 
         static float Next(System.Random random,float low,float high){return low+(float)random.NextDouble()*(high-low);}
 
-        static void House(Builder kit,Vector3 at,float width,float depth,float height,Color wall,Color roof){
-            kit.Box(at+Vector3.up*(height*.5f-1),new Vector3(width,height+2,depth),wall);
+        static void House(Builder kit,Vector3 at,float width,float depth,float height,Color wall,Color roof,
+                          Func<float,float,float> ground){
+            kit.GroundedBox(at+Vector3.up*(height*.5f-1),new Vector3(width,height+2,depth),wall,ground);
             kit.Roof(at+Vector3.up*height,width+.8f,depth+.8f,width*.44f,roof);
             Color timber=new Color(.25f,.18f,.12f);
             kit.Box(at+new Vector3(0,1.05f,-depth*.5f-.03f),new Vector3(1.15f,2.1f,.16f),timber);
@@ -64,10 +75,10 @@ namespace MiddleEarth.Settlements {
             kit.Box(at+new Vector3(-width*.3f,height+.65f,depth*.20f),new Vector3(.84f,2.7f,.84f),wall*.76f);
         }
 
-        static void HobbitDoor(Builder kit,Vector3 at,System.Random random){
+        static void HobbitDoor(Builder kit,Vector3 at,System.Random random,Func<float,float,float> ground){
             float width=Next(random,4.5f,7.1f);
             Color sod=new Color(.32f,.40f,.20f)*Next(random,.79f,1.15f);
-            kit.Dome(at,width,4.3f,2.4f,sod);
+            kit.Dome(at,width,4.3f,2.4f,sod,ground);
             kit.Disc(at+new Vector3(0,1.15f,-4.15f),1.19f,new Color(.58f,.50f,.37f));
             kit.Disc(at+new Vector3(0,1.15f,-4.22f),.96f,new Color(.29f,.43f,.30f)*Next(random,.70f,1.2f));
             kit.Box(at+new Vector3(0,1.18f,-4.28f),Vector3.one*.12f,new Color(.77f,.61f,.31f));
@@ -80,14 +91,15 @@ namespace MiddleEarth.Settlements {
             Color roof=stone*.66f;
             Wall(kit,45,8.5f,8,ground,stone);
             float tall=name=="Barad-dûr"?85:name=="Isengard"?62:22;
-            PointedTower(kit,new Vector3(0,ground(0,0),0),tall>40?15:10,tall,stone,roof);
+            PointedTower(kit,new Vector3(0,ground(0,0),0),tall>40?15:10,tall,stone,roof,ground);
             foreach(float x in new[]{-12f,12f}){
-                PointedTower(kit,new Vector3(x,ground(x,-37),-37),7,16,stone,roof);
+                PointedTower(kit,new Vector3(x,ground(x,-37),-37),7,16,stone,roof,ground);
             }
         }
 
-        static void PointedTower(Builder kit,Vector3 basePoint,float width,float height,Color wall,Color roof){
-            kit.Box(basePoint+Vector3.up*(height*.47f-1),new Vector3(width,height+2,width),wall);
+        static void PointedTower(Builder kit,Vector3 basePoint,float width,float height,Color wall,Color roof,
+                                 Func<float,float,float> ground){
+            kit.GroundedBox(basePoint+Vector3.up*(height*.47f-1),new Vector3(width,height+2,width),wall,ground);
             kit.Roof(basePoint+Vector3.up*(height*.96f),width+1,width+1,width*.65f,roof);
             kit.Box(basePoint+new Vector3(0,3,-width*.5f-.05f),new Vector3(width*.16f,4,.24f),wall*.38f);
         }
@@ -100,11 +112,11 @@ namespace MiddleEarth.Settlements {
                 var last=new Vector3(Mathf.Cos(b)*radius,0,Mathf.Sin(b)*radius);
                 Vector3 center=(first+last)*.5f;
                 center.y=ground(center.x,center.z)+height*.45f-2;
-                kit.Box(center,new Vector3(2.4f,height+4,Vector3.Distance(first,last)+1),stone,
+                kit.GroundedBox(center,new Vector3(2.4f,height+4,Vector3.Distance(first,last)+1),stone,ground,
                     Quaternion.LookRotation(last-first));
                 if(height>4){
                     first.y=ground(first.x,first.z)+height*.52f;
-                    kit.Box(first,new Vector3(5,height+3,5),stone*1.08f);
+                    kit.GroundedBox(first,new Vector3(5,height+3,5),stone*1.08f,ground);
                 }
             }
         }
@@ -115,6 +127,34 @@ namespace MiddleEarth.Settlements {
             readonly List<Color32> colors=new List<Color32>();
             static readonly Color Shadow=new Color(.77f,.78f,.77f);
             static readonly int[] BoxFaces={0,1,2,3,4,7,6,5,0,4,5,1,1,5,6,2,2,6,7,3,3,7,4,0};
+            public void GroundedBox(Vector3 center,Vector3 size,Color tint,Func<float,float,float> ground,Quaternion? rotation=null){
+                Box(center,size,tint,rotation);
+                Quaternion q=rotation??Quaternion.identity;
+                Vector3 h=size*.5f;
+                Vector3 a=center+q*new Vector3(-h.x,-h.y,-h.z),b=center+q*new Vector3(h.x,-h.y,-h.z);
+                Vector3 c=center+q*new Vector3(h.x,-h.y,h.z),d=center+q*new Vector3(-h.x,-h.y,h.z);
+                Color foundation=tint*.83f;
+                GroundEdge(a,b,foundation,ground);
+                GroundEdge(b,c,foundation,ground);
+                GroundEdge(c,d,foundation,ground);
+                GroundEdge(d,a,foundation,ground);
+            }
+
+            void GroundEdge(Vector3 first,Vector3 last,Color tint,Func<float,float,float> ground){
+                Vector3 Foot(Vector3 p){
+                    p.y=Mathf.Min(p.y,ground(p.x,p.z)-.35f);
+                    return p;
+                }
+                int segments=Mathf.CeilToInt(Vector3.Distance(first,last)/2);
+                Vector3 a=first,footA=Foot(first);
+                for(int i=1;i<=segments;i++){
+                    Vector3 b=Vector3.Lerp(first,last,(float)i/segments),footB=Foot(b);
+                    if(footA.y<a.y||footB.y<b.y)Quad(footA,footB,b,a,tint);
+                    a=b;
+                    footA=footB;
+                }
+            }
+
             public void Box(Vector3 center,Vector3 size,Color tint,Quaternion? rotation=null){
                 Quaternion q=rotation??Quaternion.identity;
                 Vector3 h=size*.5f;
@@ -144,13 +184,15 @@ namespace MiddleEarth.Settlements {
                         origin+new Vector3(Mathf.Cos(b),Mathf.Sin(b),0)*radius,tint);
                 }
             }
-            public void Dome(Vector3 origin,float width,float depth,float height,Color tint){
+            public void Dome(Vector3 origin,float width,float depth,float height,Color tint,Func<float,float,float> ground){
                 for(int level=0;level<4;level++)for(int side=0;side<16;side++){
                     float a=side*Mathf.PI/8,b=(side+1)*Mathf.PI/8;
                     float low=level*Mathf.PI/8,high=(level+1)*Mathf.PI/8;
                     Vector3 Ring(float p,float r){return origin+new Vector3(Mathf.Cos(p)*Mathf.Cos(r)*width,
                         Mathf.Sin(r)*height,Mathf.Sin(p)*Mathf.Cos(r)*depth);}
-                    Quad(Ring(a,low),Ring(b,low),Ring(b,high),Ring(a,high),tint);
+                    Vector3 first=Ring(a,low),last=Ring(b,low);
+                    Quad(first,last,Ring(b,high),Ring(a,high),tint);
+                    if(level==0)GroundEdge(first,last,tint*.88f,ground);
                 }
             }
             void Quad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color tint){Tri(a,b,c,tint);Tri(a,c,d,tint);}

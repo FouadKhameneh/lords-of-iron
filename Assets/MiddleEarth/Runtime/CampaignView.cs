@@ -271,7 +271,8 @@ namespace MiddleEarth {
         // Keep the metre scale around soldiers and settlements. Raise the actual terrain
         // geometry at strategic distances so a 3 km peak reads across a 3,000 km map.
         static float DisplayRelief(float distance){
-            return Mathf.SmoothStep(1,32,Mathf.InverseLerp(0,2.35f,Mathf.Log10(distance)));
+            return Mathf.SmoothStep(1,32,Mathf.InverseLerp(Mathf.Log10(CloseWorld.SettlementZoom),2.35f,
+                Mathf.Log10(distance)));
         }
 
         static bool Key(KeyCode a,KeyCode b){return Input.GetKey(a)||Input.GetKey(b);}
@@ -306,7 +307,7 @@ namespace MiddleEarth {
             route.widthMultiplier=Mathf.Clamp(zoom*.0027f,.20f*Metre,2.8f);
             air.Update(at,WorldMap.Weather(focus.East,focus.North,campaign.Day),zoom);
             close.Update(focus,origin,zoom,selectedHost,selectedHost==null?focus:DisplayPosition(selectedHost),
-                Time.unscaledTime-animationStart<.85f?1:0);
+                Time.unscaledTime-animationStart<.85f?1:0,terrainChanged||reliefChanged);
         }
 
         MapPoint Geographic(Vector3 local){return new MapPoint(origin.East+local.x,origin.North+local.z);}
@@ -435,6 +436,7 @@ namespace MiddleEarth {
                 $"{details.LocalVertexCount} near vertices; soldier {close.HasSoldier}; settlements {close.VisibleSettlements}; " +
                 $"assets {close.LoadedMedievalModels}/{close.PlacedMedievalModels}; scale checks {good}");
             good&=CheckCameraOrbit(home);
+            good&=CheckSettlementGrounding(home);
             var footsteps=new MapPoint(home.East+2.5*WorldMap.HeightScale,home.North+1.0*WorldMap.HeightScale);
             good&=campaign.March(selectedHost,footsteps);
             campaign.Advance();
@@ -449,6 +451,30 @@ namespace MiddleEarth {
             if(good)Debug.Log("MIDDLE_EARTH_SMOKE_PASS");
             else Debug.LogError("Middle-earth camera, terrain, or campaign smoke check failed.");
             Application.Quit(good?0:1);
+        }
+
+        bool CheckSettlementGrounding(MapPoint home){
+            int haysend=Array.FindIndex(WorldMap.Sites,site=>site.Name=="Haysend");
+            if(haysend<0)return false;
+            bool grounded=true;
+            float worst=0;
+            followArmy=false;
+            foreach(int site in new[]{haysend,WorldMap.MinasTirith}){
+                focus=focusGoal=WorldMap.Position(site);
+                foreach(float distance in new[]{1.65f,.39f,.008f,.39f,1.65f}){
+                    zoom=zoomGoal=distance;
+                    RefreshWorld();
+                    grounded&=close.CheckGrounding(site,out float error)&&reliefScale==1;
+                    worst=Mathf.Max(worst,error);
+                }
+            }
+            focus=focusGoal=home;
+            followArmy=true;
+            zoom=zoomGoal=MinZoom*1.7f;
+            RefreshWorld();
+            Debug.Log($"MIDDLE_EARTH_FOUNDATIONS: Haysend and Minas Tirith through terrain detail changes; " +
+                $"largest ground sample error {worst:F3} m; grounded {grounded}");
+            return grounded;
         }
 
         bool CheckTerrainRelief(){

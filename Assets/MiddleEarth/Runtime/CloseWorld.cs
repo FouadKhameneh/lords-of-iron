@@ -5,10 +5,18 @@ using UnityEngine;
 
 namespace MiddleEarth {
     sealed class CloseWorld {
+        sealed class Settlement {
+            public readonly MeshFilter Architecture;
+            public readonly Dictionary<Vector2,float> GroundSamples=new Dictionary<Vector2,float>();
+            public List<Transform> Props;
+            public int GroundRevision=-1;
+            public Settlement(MeshFilter architecture){Architecture=architecture;}
+        }
+
+        public const float SettlementZoom=1.7f;
         readonly Transform root;
         readonly Material scenery,unitMaterial,shadowMaterial;
-        readonly Dictionary<int,GameObject> settlements=new Dictionary<int,GameObject>();
-        readonly Dictionary<int,int> dressed=new Dictionary<int,int>();
+        readonly Dictionary<int,Settlement> settlements=new Dictionary<int,Settlement>();
         readonly List<int> remove=new List<int>();
         readonly List<SoldierRig> soldiers=new List<SoldierRig>();
         readonly List<Transform> shadows=new List<Transform>();
@@ -16,6 +24,8 @@ namespace MiddleEarth {
         readonly System.Func<MapPoint,float> height;
         readonly MedievalProps props=new MedievalProps();
         const float Unit=(float)WorldMap.HeightScale;
+        const float GroundTolerance=.035f;
+        int groundRevision;
 
         public CloseWorld(Transform parent,Material scenery,Material unitMaterial,Material shadowMaterial,System.Func<MapPoint,float> height){
             this.scenery=scenery;this.unitMaterial=unitMaterial;this.shadowMaterial=shadowMaterial;this.height=height;
@@ -23,7 +33,9 @@ namespace MiddleEarth {
             root.SetParent(parent,false);
         }
 
-        public void Update(MapPoint focus,MapPoint origin,float zoom,Host selected,MapPoint displayPosition,float animating){
+        public void Update(MapPoint focus,MapPoint origin,float zoom,Host selected,MapPoint displayPosition,float animating,
+                           bool groundChanged){
+            if(groundChanged)groundRevision++;
             UpdateSettlements(focus,origin,zoom);
             bool show=zoom<.075f&&selected!=null&&focus.Distance(displayPosition)<.11;
             if(!show){
@@ -72,41 +84,86 @@ namespace MiddleEarth {
         }
 
         void UpdateSettlements(MapPoint focus,MapPoint origin,float zoom){
-            double range=zoom<1.7f?System.Math.Max(.38,zoom*1.8):0;
+            double range=zoom<SettlementZoom?System.Math.Max(.38,zoom*1.8):0;
             remove.Clear();
             foreach(var entry in settlements){
                 if(WorldMap.Position(entry.Key).Distance(focus)>range+.2)remove.Add(entry.Key);
             }
             foreach(int i in remove){
-                Object.Destroy(settlements[i].GetComponent<MeshFilter>().sharedMesh);
-                Object.Destroy(settlements[i]);
+                Object.Destroy(settlements[i].Architecture.sharedMesh);
+                Object.Destroy(settlements[i].Architecture.gameObject);
                 settlements.Remove(i);
-                dressed.Remove(i);
             }
-            if(range==0){
-                foreach(GameObject place in settlements.Values)place.SetActive(false);
-                return;
-            }
-            for(int i=0;i<WorldMap.Sites.Length;i++){
+            for(int i=0;range>0&&i<WorldMap.Sites.Length;i++){
                 MapPoint point=WorldMap.Position(i);
                 if(point.Distance(focus)>range)continue;
-                if(!settlements.TryGetValue(i,out GameObject place)){
+                if(!settlements.TryGetValue(i,out Settlement model)){
                     Site data=WorldMap.Sites[i];
-                    place=new GameObject(data.Name+" architecture",typeof(MeshFilter),typeof(MeshRenderer));
+                    var place=new GameObject(data.Name+" architecture",typeof(MeshFilter),typeof(MeshRenderer));
                     place.transform.SetParent(root,false);
                     place.transform.localScale=Vector3.one*Unit;
-                    float Ground(float x,float z){return height(new MapPoint(point.East+x*Unit,point.North+z*Unit))/Unit;}
-                    place.GetComponent<MeshFilter>().sharedMesh=SettlementKit.Build(data.Name,data.Style,data.Size,713+i,Ground);
                     place.GetComponent<MeshRenderer>().sharedMaterial=scenery;
-                    dressed.Add(i,props.Dress(data,place.transform,Ground));
-                    settlements.Add(i,place);
+                    model=new Settlement(place.GetComponent<MeshFilter>());
+                    settlements.Add(i,model);
                 }
+                GroundSettlement(i,point,model);
             }
             foreach(var entry in settlements){
                 MapPoint point=WorldMap.Position(entry.Key);
-                entry.Value.SetActive(point.Distance(focus)<=range);
-                entry.Value.transform.localPosition=Relative(point,origin,0);
+                GameObject place=entry.Value.Architecture.gameObject;
+                place.SetActive(range>0&&point.Distance(focus)<=range);
+                place.transform.localPosition=Relative(point,origin,0);
             }
+        }
+
+        float GroundMetres(MapPoint point,float x,float z){
+            return height(new MapPoint(point.East+x*Unit,point.North+z*Unit))/Unit;
+        }
+
+        void GroundSettlement(int site,MapPoint point,Settlement model){
+            if(model.GroundRevision==groundRevision)return;
+            model.GroundRevision=groundRevision;
+            Mesh oldMesh=model.Architecture.sharedMesh;
+            if(oldMesh!=null&&GroundError(point,model)<=GroundTolerance)return;
+            model.GroundSamples.Clear();
+            float Ground(float x,float z){
+                var offset=new Vector2(x,z);
+                if(!model.GroundSamples.TryGetValue(offset,out float y)){
+                    y=GroundMetres(point,x,z);
+                    model.GroundSamples.Add(offset,y);
+                }
+                return y;
+            }
+            Site data=WorldMap.Sites[site];
+            model.Architecture.sharedMesh=SettlementKit.Build(data.Name,data.Style,data.Size,713+site,Ground);
+            if(oldMesh!=null)Object.Destroy(oldMesh);
+            if(model.Props==null)model.Props=props.Dress(data,model.Architecture.transform,Ground);
+            else {
+                foreach(Transform prop in model.Props){
+                    Vector3 at=prop.localPosition;
+                    prop.localPosition=new Vector3(at.x,Ground(at.x,at.z),at.z);
+                }
+            }
+        }
+
+        float GroundError(MapPoint point,Settlement model){
+            float error=0;
+            foreach(var sample in model.GroundSamples)
+                error=Mathf.Max(error,Mathf.Abs(sample.Value-GroundMetres(point,sample.Key.x,sample.Key.y)));
+            return error;
+        }
+
+        public bool CheckGrounding(int site,out float error){
+            error=float.PositiveInfinity;
+            if(!settlements.TryGetValue(site,out Settlement model)||!model.Architecture.gameObject.activeSelf||
+                model.GroundSamples.Count==0)return false;
+            MapPoint point=WorldMap.Position(site);
+            error=GroundError(point,model);
+            foreach(Transform prop in model.Props){
+                Vector3 at=prop.localPosition;
+                error=Mathf.Max(error,Mathf.Abs(at.y-GroundMetres(point,at.x,at.z)));
+            }
+            return error<=GroundTolerance;
         }
 
         public bool HasSoldier { get { return soldiers.Count>0&&soldiers[0].Root.gameObject.activeSelf; } }
@@ -115,7 +172,7 @@ namespace MiddleEarth {
         public int PlacedMedievalModels {
             get {
                 int count=0;
-                foreach(int value in dressed.Values)count+=value;
+                foreach(Settlement model in settlements.Values)count+=model.Props.Count;
                 return count;
             }
         }
@@ -124,7 +181,7 @@ namespace MiddleEarth {
         }
 
         public void Dispose(){
-            foreach(GameObject place in settlements.Values)Object.Destroy(place.GetComponent<MeshFilter>().sharedMesh);
+            foreach(Settlement model in settlements.Values)Object.Destroy(model.Architecture.sharedMesh);
             props.Dispose();
         }
     }
