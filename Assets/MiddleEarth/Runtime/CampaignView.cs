@@ -93,7 +93,8 @@ namespace MiddleEarth {
             view.gameObject.AddComponent<Skybox>().material=skyMaterial;
             BuildOverview();
             details=new DetailTerrain(terrainRoot,terrainMaterial,sceneryMaterial,CoarseHeight,GroundColor);
-            close=new CloseWorld(transform,sceneryMaterial,unitMaterial,shadowMaterial,TerrainHeight);
+            close=new CloseWorld(transform,sceneryMaterial,unitMaterial,shadowMaterial,
+                Resources.Load<Shader>("DistantSettlement"),TerrainHeight);
             air=new FieldWeather(transform,precipitationMaterial);
             route=new GameObject("Planned march",typeof(LineRenderer)).GetComponent<LineRenderer>();
             route.transform.SetParent(transform);
@@ -271,7 +272,7 @@ namespace MiddleEarth {
         // Keep the metre scale around soldiers and settlements. Raise the actual terrain
         // geometry at strategic distances so a 3 km peak reads across a 3,000 km map.
         static float DisplayRelief(float distance){
-            return Mathf.SmoothStep(1,32,Mathf.InverseLerp(Mathf.Log10(CloseWorld.SettlementZoom),2.35f,
+            return Mathf.SmoothStep(1,32,Mathf.InverseLerp(Mathf.Log10(DistantSettlements.Preload),2.35f,
                 Mathf.Log10(distance)));
         }
 
@@ -307,7 +308,7 @@ namespace MiddleEarth {
             route.widthMultiplier=Mathf.Clamp(zoom*.0027f,.20f*Metre,2.8f);
             air.Update(at,WorldMap.Weather(focus.East,focus.North,campaign.Day),zoom);
             close.Update(focus,origin,zoom,selectedHost,selectedHost==null?focus:DisplayPosition(selectedHost),
-                Time.unscaledTime-animationStart<.85f?1:0,terrainChanged||reliefChanged);
+                Time.unscaledTime-animationStart<.85f?1:0,view,terrainChanged||reliefChanged);
         }
 
         MapPoint Geographic(Vector3 local){return new MapPoint(origin.East+local.x,origin.North+local.z);}
@@ -437,6 +438,7 @@ namespace MiddleEarth {
                 $"assets {close.LoadedMedievalModels}/{close.PlacedMedievalModels}; scale checks {good}");
             good&=CheckCameraOrbit(home);
             good&=CheckSettlementGrounding(home);
+            good&=CheckSettlementLod(home);
             var footsteps=new MapPoint(home.East+2.5*WorldMap.HeightScale,home.North+1.0*WorldMap.HeightScale);
             good&=campaign.March(selectedHost,footsteps);
             campaign.Advance();
@@ -475,6 +477,38 @@ namespace MiddleEarth {
             Debug.Log($"MIDDLE_EARTH_FOUNDATIONS: Haysend and Minas Tirith through terrain detail changes; " +
                 $"largest ground sample error {worst:F3} m; grounded {grounded}");
             return grounded;
+        }
+
+        bool CheckSettlementLod(MapPoint home){
+            int haysend=Array.FindIndex(WorldMap.Sites,site=>site.Name=="Haysend");
+            if(haysend<0)return false;
+            focus=focusGoal=WorldMap.Position(haysend);
+            followArmy=false;
+            var distances=new[]{MaxZoom,1270,40,2.2f,1.72f,1.18f,.64f,.21f,.008f};
+            bool continuous=close.DistantSiteCount==WorldMap.Sites.Length&&close.DistantBatchCount==1;
+            float previous=0;
+            for(int i=0;i<distances.Length;i++){
+                zoom=zoomGoal=distances[i];
+                RefreshWorld();
+                continuous&=close.CheckSettlementLod(haysend,out float detail)&&detail>=previous;
+                if(i<4)continuous&=detail==0;
+                else if(i<7)continuous&=detail>0&&detail<1;
+                else continuous&=detail==1;
+                previous=detail;
+            }
+            zoom=zoomGoal=1.18f;
+            RefreshWorld();
+            continuous&=close.CheckSettlementLod(haysend,out float departing)&&departing>0&&departing<1;
+            zoom=zoomGoal=1270;
+            RefreshWorld();
+            continuous&=close.CheckSettlementLod(haysend,out float distant)&&distant==0&&close.VisibleSettlements==0;
+            focus=focusGoal=home;
+            followArmy=true;
+            zoom=zoomGoal=MinZoom*1.7f;
+            RefreshWorld();
+            Debug.Log($"MIDDLE_EARTH_SETTLEMENT_LOD: {close.DistantSiteCount} sites in {close.DistantBatchCount} distant batch; " +
+                $"overlap in both directions; continuous {continuous}");
+            return continuous;
         }
 
         bool CheckTerrainRelief(){
@@ -579,15 +613,18 @@ namespace MiddleEarth {
 
         void DrawMapLabels(){
             occupied.Clear();
-            if(labels&&zoom>.07f){
+            float nearOpacity=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.05f,.11f,zoom));
+            if(labels&&nearOpacity>0){
+                float smallPlaceOpacity=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(110,180,zoom));
                 for(int order=0;order<3;order++){
                     for(int i=0;i<WorldMap.Sites.Length;i++){
                         Site place=WorldMap.Sites[i];
                         int priority=i==selectedSite?0:i<23||place.Size==PlaceSize.City||place.Size==PlaceSize.Fort?1:2;
-                        if(priority!=order||priority==2&&zoom>145)continue;
+                        float opacity=nearOpacity*(priority==2?smallPlaceOpacity:1);
+                        if(priority!=order||opacity<=.025f)continue;
                         MapPoint point=WorldMap.Position(i);
                         if(i!=selectedSite&&point.Distance(focus)>zoom*2.2+.18)continue;
-                        DrawPin(i,point,i==selectedSite);
+                        DrawPin(i,point,i==selectedSite,opacity);
                     }
                 }
             }
@@ -618,15 +655,19 @@ namespace MiddleEarth {
             at=new Vector2(pixel.x,Screen.height-pixel.y);
             return pixel.z>0&&at.x>8&&at.x<Screen.width-8&&at.y>8&&at.y<Screen.height-8;
         }
-        void DrawPin(int index,MapPoint point,bool focusPin){
+        void DrawPin(int index,MapPoint point,bool focusPin,float opacity){
             if(!Project(point,Mathf.Clamp(zoom*.0043f,.34f*Metre,.65f),out Vector2 at)||OverHud(at))return;
             string name=WorldMap.Sites[index].Name;
             float width=placeLabel.CalcSize(new GUIContent(name)).x;
             Rect tag=new Rect(at.x+7,at.y-8,width+10,18);
             foreach(Rect existing in occupied)if(existing.Overlaps(tag)&&!focusPin)return;
-            Tinted(new Rect(at.x-2,at.y-2,5,5),focusPin?Gold:RealmColors[(int)campaign.Owner(index)]);
+            Color pin=focusPin?Gold:RealmColors[(int)campaign.Owner(index)];
+            pin.a*=opacity;
+            Tinted(new Rect(at.x-2,at.y-2,5,5),pin);
+            GUI.color=new Color(1,1,1,opacity);
             GUI.DrawTexture(tag,chip);
             GUI.Label(new Rect(tag.x+4,tag.y,tag.width-6,tag.height),name,placeLabel);
+            GUI.color=Color.white;
             occupied.Add(tag);
             if(Clicked(new Rect(at.x-5,at.y-7,width+20,16),0)){
                 Inspect(point,index);

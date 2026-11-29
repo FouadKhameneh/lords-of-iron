@@ -34,6 +34,8 @@ Regional and continental views progressively exaggerate the vertical geometry so
 
 The 95-place catalogue covers the campaign extent, with villages in the Shire and Bree-land, settlements in Rohan and Gondor, and named strongholds, harbours, and ruins. See the [Tolkien Gateway settlement index](https://tolkiengateway.net/wiki/Category:Cities,_towns_and_villages) and [Shire index](https://tolkiengateway.net/wiki/Category:Cities,_towns_and_villages_of_the_Shire) for name and region references.
 
+Settlements remain visible as simplified 3D silhouettes at map scale, even with place labels hidden. Distant silhouettes keep a minimum screen size and blend into metre-scale buildings and props as the camera approaches.
+
 ## Embedded packages
 
 - **Middle-earth Settlement Kit** at `Packages/com.middleearth.settlements` provides the catalogue and original modular architecture for Hobbit dwellings, timber towns, stone cities, Elven and Dwarven sites, dark strongholds, harbours, and ruins.

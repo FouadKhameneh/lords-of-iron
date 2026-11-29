@@ -17,7 +17,7 @@ namespace MiddleEarth {
         public static void Windows(){
             if(AssetDatabase.LoadAssetAtPath<SceneAsset>(Scene)==null)
                 throw new InvalidOperationException("Campaign scene failed to import.");
-            foreach(string name in new[]{"CampaignTerrain","TerrainScenery","MarchLine","FieldLit","WorldSky","ContactShadow","FieldPrecipitation","MedievalProps"}){
+            foreach(string name in new[]{"CampaignTerrain","TerrainScenery","MarchLine","FieldLit","WorldSky","ContactShadow","FieldPrecipitation","MedievalProps","DistantSettlement"}){
                 Shader shader=Resources.Load<Shader>(name);
                 if(shader==null||ShaderUtil.ShaderHasError(shader))
                     throw new InvalidOperationException("Campaign shader failed to import: "+name);

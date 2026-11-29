@@ -9,11 +9,8 @@ namespace MiddleEarth.Settlements {
             var kit=new Builder();
             var random=new System.Random(seed);
             int count=size==PlaceSize.City?75:size==PlaceSize.Town?32:size==PlaceSize.Hamlet?5:14;
-            float radius=size==PlaceSize.City?225:size==PlaceSize.Town?116:size==PlaceSize.Hamlet?36:72;
-            Color wall=style==BuildingStyle.Mordor?new Color(.24f,.225f,.22f):
-                style==BuildingStyle.Timber?new Color(.56f,.43f,.29f):new Color(.72f,.68f,.58f);
-            Color roof=style==BuildingStyle.Elven?new Color(.285f,.41f,.40f):
-                style==BuildingStyle.Timber?new Color(.52f,.36f,.20f):new Color(.43f,.285f,.23f);
+            float radius=Radius(size);
+            Palette(style,out Color wall,out Color roof);
 
             if(size==PlaceSize.Fort){
                 Fort(kit,style,ground,name);
@@ -61,6 +58,54 @@ namespace MiddleEarth.Settlements {
                 }
             }
             return kit.ToMesh(name);
+        }
+
+        public static float Radius(PlaceSize size){
+            return size==PlaceSize.City?225:size==PlaceSize.Town?116:size==PlaceSize.Hamlet?36:72;
+        }
+
+        static void Palette(BuildingStyle style,out Color wall,out Color roof){
+            wall=style==BuildingStyle.Mordor?new Color(.24f,.225f,.22f):
+                style==BuildingStyle.Timber?new Color(.56f,.43f,.29f):new Color(.72f,.68f,.58f);
+            roof=style==BuildingStyle.Elven?new Color(.285f,.41f,.40f):
+                style==BuildingStyle.Timber?new Color(.52f,.36f,.20f):new Color(.43f,.285f,.23f);
+        }
+
+        public static Mesh BuildDistant(string name,BuildingStyle style,PlaceSize size,int seed){
+            var kit=new Builder();
+            var random=new System.Random(seed);
+            float radius=Radius(size);
+            Palette(style,out Color wall,out Color roof);
+            bool fortified=size==PlaceSize.City||size==PlaceSize.Fort||style==BuildingStyle.Ruin;
+            if(fortified){
+                float ring=size==PlaceSize.Fort?45:radius*.74f;
+                for(int side=0;side<7;side++){
+                    float angle=side*Mathf.PI/4,next=(side+1)*Mathf.PI/4;
+                    var a=new Vector3(Mathf.Cos(angle)*ring,0,Mathf.Sin(angle)*ring);
+                    var b=new Vector3(Mathf.Cos(next)*ring,0,Mathf.Sin(next)*ring);
+                    kit.Box((a+b)*.5f+Vector3.up*2,new Vector3(5,9,(b-a).magnitude+1),wall,
+                        Quaternion.LookRotation(b-a));
+                }
+                if(style!=BuildingStyle.Ruin){
+                    float tower=name=="Barad-dûr"?85:name=="Minas Tirith"?70:size==PlaceSize.Fort?24:18;
+                    kit.Box(Vector3.up*(tower*.5f-2),new Vector3(18,tower+4,18),wall);
+                    kit.Roof(Vector3.up*tower,19,19,11,roof);
+                }
+            }
+            int count=size==PlaceSize.City?12:size==PlaceSize.Town?9:size==PlaceSize.Hamlet?3:6;
+            for(int i=0;i<count;i++){
+                float angle=i*2.399963f+Next(random,-.18f,.18f);
+                float spread=14+radius*Mathf.Sqrt((i+.5f)/count)*.73f;
+                var at=new Vector3(Mathf.Cos(angle)*spread,0,Mathf.Sin(angle)*spread);
+                if(style==BuildingStyle.Hobbit){
+                    kit.Dome(at-Vector3.up*.35f,13,10,3.7f,new Color(.73f,.61f,.36f),null,8,2);
+                    continue;
+                }
+                float width=Next(random,10,17),depth=Next(random,12,19),eaves=Next(random,4,7);
+                kit.Box(at+Vector3.up*(eaves*.5f-1),new Vector3(width,eaves+2,depth),wall);
+                if(style!=BuildingStyle.Ruin)kit.Roof(at+Vector3.up*eaves,width+1,depth+1,width*.43f,roof);
+            }
+            return kit.ToMesh(name+" distant");
         }
 
         static float Next(System.Random random,float low,float high){return low+(float)random.NextDouble()*(high-low);}
@@ -184,15 +229,17 @@ namespace MiddleEarth.Settlements {
                         origin+new Vector3(Mathf.Cos(b),Mathf.Sin(b),0)*radius,tint);
                 }
             }
-            public void Dome(Vector3 origin,float width,float depth,float height,Color tint,Func<float,float,float> ground){
-                for(int level=0;level<4;level++)for(int side=0;side<16;side++){
-                    float a=side*Mathf.PI/8,b=(side+1)*Mathf.PI/8;
-                    float low=level*Mathf.PI/8,high=(level+1)*Mathf.PI/8;
+            public void Dome(Vector3 origin,float width,float depth,float height,Color tint,Func<float,float,float> ground,
+                             int sides=16,int levels=4){
+                float uprights=Mathf.PI*.5f/levels,round=Mathf.PI*2/sides;
+                for(int level=0;level<levels;level++)for(int side=0;side<sides;side++){
+                    float a=side*round,b=(side+1)*round;
+                    float low=level*uprights,high=(level+1)*uprights;
                     Vector3 Ring(float p,float r){return origin+new Vector3(Mathf.Cos(p)*Mathf.Cos(r)*width,
                         Mathf.Sin(r)*height,Mathf.Sin(p)*Mathf.Cos(r)*depth);}
                     Vector3 first=Ring(a,low),last=Ring(b,low);
                     Quad(first,last,Ring(b,high),Ring(a,high),tint);
-                    if(level==0)GroundEdge(first,last,tint*.88f,ground);
+                    if(level==0&&ground!=null)GroundEdge(first,last,tint*.88f,ground);
                 }
             }
             void Quad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color tint){Tri(a,b,c,tint);Tri(a,c,d,tint);}

@@ -1,5 +1,8 @@
 Shader "MiddleEarth/TerrainScenery" {
-    Properties { _Tint ("Tint", Color) = (1,1,1,1) }
+    Properties {
+        _Tint ("Tint", Color) = (1,1,1,1)
+        _SettlementDetail ("Settlement detail", Range(0,1)) = 1
+    }
     SubShader {
         Tags { "RenderType"="Opaque" "Queue"="Geometry" }
         Cull Off
@@ -8,7 +11,9 @@ Shader "MiddleEarth/TerrainScenery" {
             #pragma vertex Vert
             #pragma fragment Frag
             #include "UnityCG.cginc"
+            #include "SettlementFade.cginc"
             fixed4 _Tint;
+            float _SettlementDetail;
             struct AppData {
                 float4 vertex : POSITION;
                 float3 normal : NORMAL;
@@ -29,6 +34,7 @@ Shader "MiddleEarth/TerrainScenery" {
                 return output;
             }
             fixed4 Frag(Varyings input) : SV_Target {
+                if(_SettlementDetail<1)ClipSettlement(input.position.xy,_SettlementDetail,0);
                 float diffuse=saturate(dot(normalize(input.normal),normalize(float3(-.59,.64,.43))));
                 float3 color=input.color.rgb*_Tint.rgb*(.54+.53*diffuse);
                 float haze=1-exp(-length(_WorldSpaceCameraPos-input.world)*.00065);
