@@ -1,0 +1,681 @@
+using System;
+using System.Collections.Generic;
+using MiddleEarth.Fieldcraft;
+using MiddleEarth.Settlements;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
+
+namespace MiddleEarth {
+    public sealed class CampaignView : MonoBehaviour {
+        enum Layer { Terrain, Realms, Weather }
+        const int Columns=601,Rows=401,Spacing=2;
+        const float MinZoom=.0012f,MaxZoom=2200,Metre=(float)WorldMap.HeightScale;
+        static readonly MapPoint FirstView=new MapPoint(690,340);
+        static readonly Color Gold=new Color(.91f,.77f,.50f);
+        static readonly Color Ivory=new Color(.92f,.90f,.82f);
+        static readonly Color Muted=new Color(.70f,.75f,.70f);
+        static readonly Color[] BiomeColors={
+            new Color(.09f,.23f,.27f),new Color(.14f,.32f,.33f),new Color(.40f,.47f,.25f),
+            new Color(.20f,.31f,.155f),new Color(.27f,.33f,.20f),new Color(.43f,.45f,.28f),
+            new Color(.44f,.42f,.37f),new Color(.82f,.87f,.89f),new Color(.35f,.24f,.20f)
+        };
+        static readonly Color[] RealmColors={
+            new Color(.42f,.66f,.52f),new Color(.43f,.65f,.81f),new Color(.78f,.71f,.41f),
+            new Color(.76f,.32f,.27f),new Color(.56f,.55f,.51f)
+        };
+        static readonly Color[] WeatherColors={
+            new Color(.74f,.66f,.42f),new Color(.56f,.60f,.63f),new Color(.32f,.52f,.78f),
+            new Color(.71f,.78f,.71f),new Color(.76f,.87f,.97f),new Color(.65f,.39f,.32f)
+        };
+
+        Camera view;
+        Transform overviewRoot;
+        Mesh overviewMesh;
+        MeshCollider overviewCollider;
+        Material terrainMaterial,sceneryMaterial,unitMaterial,skyMaterial,routeMaterial,shadowMaterial,precipitationMaterial;
+        DetailTerrain details;
+        CloseWorld close;
+        FieldWeather air;
+        LineRenderer route;
+        Land[] land;
+        float[] elevations;
+        int[] nearest;
+        Campaign campaign;
+        Host selectedHost;
+        int selectedSite=WorldMap.MinasTirith;
+        MapPoint inspected=WorldMap.Position(WorldMap.MinasTirith),focus=FirstView,focusGoal=FirstView,origin;
+        float zoom=615,zoomGoal=615,yaw,pitchOffset,animationStart=-2;
+        bool flying,followArmy,dragging,dragged,zoomDragging,atlasOpen,labels=true,help,hasProbe;
+        Layer layer;
+        Vector3 dragStart;
+        float previousZoomY;
+        MapPoint probePoint,zoomAnchor;
+        float probeAltitude;
+        string status="",search="";
+        Vector2 atlasScroll;
+        Rect atlasRect,armyRect,toolbarRect,detailRect;
+        GUIStyle title,section,body,small,center,flat,active,placeLabel;
+        Texture2D panel,chip,selected,hover,edge;
+        readonly List<Rect> occupied=new List<Rect>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Enter(){
+            if(SceneManager.GetActiveScene().name!="MiddleEarth"||FindAnyObjectByType<CampaignView>()!=null)return;
+            new GameObject("Middle-earth campaign").AddComponent<CampaignView>();
+        }
+
+        void Start(){
+            Application.targetFrameRate=60;
+            campaign=new Campaign();
+            selectedHost=campaign.Hosts[0];
+            view=new GameObject("Campaign Camera",typeof(Camera)).GetComponent<Camera>();
+            view.transform.SetParent(transform);
+            view.fieldOfView=49;
+            view.clearFlags=CameraClearFlags.Skybox;
+            view.backgroundColor=new Color(.39f,.49f,.56f);
+            terrainMaterial=Make("CampaignTerrain");
+            Texture2D cobbles=Resources.Load<Texture2D>("Medieval/Cobblestone");
+            if(cobbles!=null){
+                terrainMaterial.SetTexture("_Cobblestone",cobbles);
+                terrainMaterial.SetFloat("_HasCobblestone",1);
+            }
+            sceneryMaterial=Make("TerrainScenery");
+            unitMaterial=Make("FieldLit");
+            skyMaterial=Make("WorldSky");
+            routeMaterial=Make("MarchLine");
+            shadowMaterial=Make("ContactShadow");
+            precipitationMaterial=Make("FieldPrecipitation");
+            view.gameObject.AddComponent<Skybox>().material=skyMaterial;
+            BuildOverview();
+            details=new DetailTerrain(transform,terrainMaterial,sceneryMaterial,CoarseHeight,GroundColor);
+            close=new CloseWorld(transform,sceneryMaterial,unitMaterial,shadowMaterial,details.HeightAt);
+            air=new FieldWeather(transform,precipitationMaterial);
+            route=new GameObject("Planned march",typeof(LineRenderer)).GetComponent<LineRenderer>();
+            route.transform.SetParent(transform);
+            route.sharedMaterial=routeMaterial;
+            route.startColor=Gold;
+            route.endColor=new Color(.85f,.59f,.31f);
+            route.numCapVertices=4;
+            route.positionCount=0;
+            RefreshWorld();
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"--middle-earth-smoke")>=0)StartCoroutine(Smoke());
+        }
+
+        static Material Make(string name){
+            Shader shader=Resources.Load<Shader>(name);
+            if(shader==null)throw new InvalidOperationException("Missing shader: "+name);
+            return new Material(shader);
+        }
+
+        void BuildOverview(){
+            overviewRoot=new GameObject("Continental terrain",typeof(MeshFilter),typeof(MeshRenderer),typeof(MeshCollider)).transform;
+            overviewRoot.SetParent(transform);
+            overviewMesh=new Mesh{name="Middle-earth mapped elevation",indexFormat=IndexFormat.UInt32};
+            var vertices=new Vector3[Columns*Rows];
+            land=new Land[vertices.Length];
+            elevations=new float[vertices.Length];
+            nearest=new int[vertices.Length];
+            Array.Fill(nearest,-1);
+            var surface=new List<Vector4>(vertices.Length);
+            var faces=new int[(Columns-1)*(Rows-1)*6];
+            int face=0;
+            for(int z=0;z<Rows;z++)for(int x=0;x<Columns;x++){
+                int i=z*Columns+x;
+                var point=new MapPoint(x*Spacing,z*Spacing);
+                Land ground=WorldMap.Sample(point);
+                land[i]=ground;
+                elevations[i]=(float)ground.Altitude*Metre;
+                vertices[i]=new Vector3(x*Spacing,elevations[i],z*Spacing);
+                surface.Add(DetailTerrain.Surface(ground));
+                if(x>0&&z>0)DetailTerrain.Triangles(faces,ref face,i,Columns);
+            }
+            overviewMesh.vertices=vertices;
+            overviewMesh.triangles=faces;
+            overviewMesh.SetUVs(0,surface);
+            overviewMesh.RecalculateNormals();
+            overviewRoot.GetComponent<MeshFilter>().sharedMesh=overviewMesh;
+            overviewRoot.GetComponent<MeshRenderer>().sharedMaterial=terrainMaterial;
+            overviewCollider=overviewRoot.GetComponent<MeshCollider>();
+            overviewCollider.sharedMesh=overviewMesh;
+            Paint();
+        }
+
+        static Color GroundColor(Land ground){return BiomeColors[(int)ground.Biome];}
+
+        float CoarseHeight(MapPoint p){
+            double east=Math.Max(0,Math.Min(WorldMap.Width,p.East))/Spacing;
+            double north=Math.Max(0,Math.Min(WorldMap.Depth,p.North))/Spacing;
+            int x=Math.Min(Columns-2,(int)east),z=Math.Min(Rows-2,(int)north),index=z*Columns+x;
+            return DetailTerrain.TriangleHeight(elevations[index],elevations[index+1],elevations[index+Columns],
+                elevations[index+Columns+1],(float)(east-x),(float)(north-z));
+        }
+
+        void Paint(){
+            var colors=new Color32[land.Length];
+            Sky[,] weather=null;
+            if(layer==Layer.Weather){
+                weather=new Sky[31,21];
+                for(int x=0;x<31;x++)for(int z=0;z<21;z++)weather[x,z]=WorldMap.Weather(x*40,z*40,campaign.Day).Sky;
+            }
+            for(int z=0;z<Rows;z++)for(int x=0;x<Columns;x++){
+                int i=z*Columns+x;
+                Color pigment=GroundColor(land[i]);
+                if(land[i].Biome!=Biome.Sea){
+                    if(layer==Layer.Realms){
+                        if(nearest[i]<0)nearest[i]=WorldMap.NearestSite(new MapPoint(x*Spacing,z*Spacing),double.PositiveInfinity);
+                        pigment=Color.Lerp(pigment,RealmColors[(int)campaign.Owner(nearest[i])],.64f);
+                    }else if(weather!=null){
+                        float u=x*Spacing/40f,v=z*Spacing/40f;
+                        int a=Mathf.Min(29,(int)u),b=Mathf.Min(19,(int)v);
+                        Color low=Color.Lerp(WeatherColors[(int)weather[a,b]],WeatherColors[(int)weather[a+1,b]],u-a);
+                        Color high=Color.Lerp(WeatherColors[(int)weather[a,b+1]],WeatherColors[(int)weather[a+1,b+1]],u-a);
+                        pigment=Color.Lerp(pigment,Color.Lerp(low,high,v-b),.70f);
+                    }
+                }
+                colors[i]=pigment;
+            }
+            overviewMesh.colors32=colors;
+            terrainMaterial.SetFloat("_Overlay",layer==Layer.Terrain?0:1);
+        }
+
+        void SetLayer(Layer next){if(next!=layer){layer=next;Paint();}}
+
+        void Update(){
+            if(view==null)return;
+            Vector3 mouse=Input.mousePosition;
+            bool overHud=OverHud(new Vector2(mouse.x,Screen.height-mouse.y));
+            float wheel=overHud?0:Input.mouseScrollDelta.y;
+            if(Input.GetMouseButtonDown(2)&&!overHud){
+                zoomDragging=true;
+                previousZoomY=mouse.y;
+                if(TryPick(mouse,out MapPoint target,out float altitude)){
+                    probePoint=zoomAnchor=target;
+                    probeAltitude=altitude;
+                    hasProbe=true;
+                }else{
+                    zoomAnchor=focus;
+                    hasProbe=false;
+                }
+                dragging=false;
+            }
+            if(zoomDragging&&Input.GetMouseButton(2)){
+                float pixels=mouse.y-previousZoomY;
+                previousZoomY=mouse.y;
+                if(Mathf.Abs(pixels)>.01f){
+                    zoomGoal=DragZoom(zoomGoal,pixels);
+                    if(!followArmy&&pixels>0){
+                        focusGoal=focusGoal.Towards(zoomAnchor,Mathf.Clamp01(pixels*.007f));
+                        flying=true;
+                    }
+                }
+            }else if(!Input.GetMouseButton(2)){
+                zoomDragging=false;
+            }
+            if(wheel!=0&&!zoomDragging){
+                if(wheel>0&&!followArmy&&TryPick(mouse,out MapPoint target)){
+                    focusGoal=focusGoal.Towards(target,.26);
+                    flying=true;
+                }
+                zoomGoal=Mathf.Clamp(zoomGoal*Mathf.Pow(.72f,wheel),MinZoom,MaxZoom);
+            }
+            if(Input.GetMouseButtonDown(1)&&!zoomDragging){dragging=!overHud;dragged=false;dragStart=mouse;}
+            if(dragging&&Input.GetMouseButton(1))dragged|=(mouse-dragStart).sqrMagnitude>16;
+            float lateral=(Key(KeyCode.D,KeyCode.RightArrow)?1:0)-(Key(KeyCode.A,KeyCode.LeftArrow)?1:0);
+            float forward=(Key(KeyCode.W,KeyCode.UpArrow)?1:0)-(Key(KeyCode.S,KeyCode.DownArrow)?1:0);
+            if(atlasOpen)lateral=forward=0;
+            if(dragging&&dragged){
+                if(Key(KeyCode.LeftShift,KeyCode.RightShift)){
+                    yaw+=Input.GetAxisRaw("Mouse X")*4;
+                    pitchOffset=Mathf.Clamp(pitchOffset-Input.GetAxisRaw("Mouse Y")*2.1f,-34,43);
+                }else{
+                    lateral-=Input.GetAxisRaw("Mouse X")*.32f;
+                    forward-=Input.GetAxisRaw("Mouse Y")*.32f;
+                }
+            }
+            if(lateral!=0||forward!=0){
+                followArmy=flying=false;
+                Vector3 motion=Quaternion.Euler(0,yaw,0)*new Vector3(lateral,0,forward)*
+                    Mathf.Max(zoom,.0017f)*Time.unscaledDeltaTime*.85f;
+                focusGoal=focus=ClampMap(new MapPoint(focus.East+motion.x,focus.North+motion.z));
+            }
+            if(!atlasOpen){
+                if(Input.GetKeyDown(KeyCode.Space))NextDay();
+                if(Input.GetKeyDown(KeyCode.F))FocusSoldier();
+                if(Input.GetKeyDown(KeyCode.L))labels=!labels;
+                if(Input.GetKeyDown(KeyCode.Home))SkyView();
+                if(Input.GetKeyDown(KeyCode.Alpha1))SetLayer(Layer.Terrain);
+                if(Input.GetKeyDown(KeyCode.Alpha2))SetLayer(Layer.Realms);
+                if(Input.GetKeyDown(KeyCode.Alpha3))SetLayer(Layer.Weather);
+            }
+            if(Input.GetKeyDown(KeyCode.Escape)){atlasOpen=false;help=false;}
+            float ease=1-Mathf.Exp(-Time.unscaledDeltaTime*8);
+            zoom=Mathf.Exp(Mathf.Lerp(Mathf.Log(zoom),Mathf.Log(zoomGoal),ease));
+            if(followArmy&&selectedHost!=null){focusGoal=DisplayPosition(selectedHost);flying=true;}
+            if(flying){
+                focus=focus.Towards(focusGoal,1-Mathf.Exp(-Time.unscaledDeltaTime*26));
+                if(focus.Distance(focusGoal)<.00008){focus=focusGoal;flying=followArmy;}
+            }
+            RefreshWorld();
+            if(!zoomDragging)hasProbe=!overHud&&TryPick(mouse,out probePoint,out probeAltitude);
+            if(Input.GetMouseButtonUp(1)&&dragging){
+                dragging=false;
+                if(!dragged&&!overHud&&TryPick(mouse,out MapPoint world)){
+                    Inspect(world,WorldMap.NearestSite(world,Math.Max(.00018,zoom*.012)));
+                    March();
+                }
+            }
+        }
+
+        static float DragZoom(float current,float pixels){
+            return Mathf.Clamp(current*Mathf.Exp(-pixels*.014f),MinZoom,MaxZoom);
+        }
+
+        static bool Key(KeyCode a,KeyCode b){return Input.GetKey(a)||Input.GetKey(b);}
+        static MapPoint ClampMap(MapPoint p){
+            return new MapPoint(Math.Max(0,Math.Min(WorldMap.Width,p.East)),Math.Max(0,Math.Min(WorldMap.Depth,p.North)));
+        }
+
+        void RefreshWorld(){
+            if(origin.Distance(focus)>(zoom<2?.19:75)){
+                origin=focus;
+                overviewRoot.localPosition=CloseWorld.Relative(new MapPoint(0,0),origin,0);
+                Shader.SetGlobalVector("_WorldMapOrigin",new Vector4((float)origin.East,(float)origin.North,0,0));
+                RefreshRoute();
+            }
+            details.Update(focus,origin,zoom);
+            Physics.SyncTransforms();
+            float t=Mathf.InverseLerp(-2.5f,2.5f,Mathf.Log10(zoom));
+            float pitch=Mathf.Clamp(Mathf.Lerp(12,63,t)+pitchOffset,4,88);
+            Vector3 center=Relative(focus)+(followArmy&&zoom<.025f?Vector3.up*Metre*.95f:Vector3.zero);
+            Vector3 at=center-Quaternion.Euler(pitch,yaw,0)*Vector3.forward*zoom;
+            MapPoint under=Geographic(at);
+            if(WorldMap.Contains(under))at.y=Mathf.Max(at.y,details.HeightAt(under)+.36f*Metre);
+            view.nearClipPlane=Mathf.Clamp(zoom*.012f,.085f*Metre,9);
+            view.farClipPlane=Mathf.Clamp(zoom*8+2,4,6500);
+            view.transform.SetPositionAndRotation(at,Quaternion.LookRotation(center-at));
+            route.widthMultiplier=Mathf.Clamp(zoom*.0027f,.20f*Metre,2.8f);
+            air.Update(at,WorldMap.Weather(focus.East,focus.North,campaign.Day),zoom);
+            close.Update(focus,origin,zoom,selectedHost,selectedHost==null?focus:DisplayPosition(selectedHost),
+                Time.unscaledTime-animationStart<.85f?1:0);
+        }
+
+        MapPoint Geographic(Vector3 local){return new MapPoint(origin.East+local.x,origin.North+local.z);}
+        Vector3 Relative(MapPoint point){return CloseWorld.Relative(point,origin,details.HeightAt(point));}
+
+        bool TryPick(Vector3 screen,out MapPoint point){
+            return TryPick(screen,out point,out _);
+        }
+
+        bool TryPick(Vector3 screen,out MapPoint point,out float altitude){
+            Ray ray=view.ScreenPointToRay(screen);
+            if(details.Raycast(ray,origin,view.farClipPlane,out RaycastHit hit)||
+                overviewCollider.Raycast(ray,out hit,view.farClipPlane)){
+                point=Geographic(hit.point);
+                altitude=hit.point.y/Metre;
+                return WorldMap.Contains(point);
+            }
+            point=default;
+            altitude=0;
+            return false;
+        }
+
+        void Inspect(MapPoint point,int site){inspected=point;selectedSite=site;status="";}
+        void FlyTo(MapPoint point,float distance,bool follow=false){
+            focusGoal=point;
+            zoomGoal=distance;
+            flying=true;
+            followArmy=follow;
+            pitchOffset=0;
+        }
+        void FocusSoldier(){
+            if(selectedHost==null){status="Select an allied army.";return;}
+            FlyTo(selectedHost.Position,MinZoom*1.7f,true);
+        }
+        void SkyView(){FlyTo(new MapPoint(623,397),1270);}
+        void SelectArmy(Host army){selectedHost=army;status="";followArmy=false;RefreshRoute();}
+        void March(){
+            if(selectedHost==null){status="Select an allied army.";return;}
+            status=campaign.March(selectedHost,inspected)?"March ordered.":"Choose reachable ground.";
+            RefreshRoute();
+        }
+        void NextDay(){
+            MapPoint before=selectedHost==null?focus:selectedHost.Position;
+            campaign.Advance();
+            animationStart=Time.unscaledTime;
+            if(selectedHost!=null){
+                bool present=false;
+                foreach(Host host in campaign.Hosts)present|=host==selectedHost;
+                if(!present){selectedHost=null;followArmy=false;}
+            }
+            if(followArmy&&selectedHost!=null&&zoom<.08f&&before.Distance(selectedHost.Position)>.14){
+                focus=focusGoal=selectedHost.Position;
+                animationStart=-2;
+            }
+            if(layer!=Layer.Terrain)Paint();
+            status=campaign.Dispatches[0];
+            RefreshRoute();
+        }
+        MapPoint DisplayPosition(Host host){
+            float t=(Time.unscaledTime-animationStart)/.85f;
+            var history=host.Travelled;
+            if(t>=1||history.Count<2)return host.Position;
+            double step=Mathf.Clamp01(t)*(history.Count-1);
+            int i=Math.Min(history.Count-2,(int)step);
+            return history[i].Towards(history[i+1],step-i);
+        }
+        void RefreshRoute(){
+            if(route==null||details==null)return;
+            if(selectedHost==null||!selectedHost.Marching){route.positionCount=0;return;}
+            var vertices=new List<Vector3>();
+            MapPoint point=selectedHost.Position;
+            float lift=Mathf.Clamp(zoom*.001f,.23f*Metre,.6f);
+            vertices.Add(Relative(point)+Vector3.up*lift);
+            for(int i=selectedHost.Waypoint;i<selectedHost.Route.Length;i++){
+                MapPoint target=selectedHost.Route[i];
+                int count=Mathf.Clamp((int)Math.Ceiling(point.Distance(target)/.5),1,160);
+                for(int j=1;j<=count;j++)vertices.Add(Relative(point.Towards(target,(double)j/count))+Vector3.up*lift);
+                point=target;
+            }
+            route.positionCount=vertices.Count;
+            route.SetPositions(vertices.ToArray());
+        }
+
+        System.Collections.IEnumerator Smoke(){
+            yield return null;
+            MapPoint home=selectedHost.Position;
+            var clearing=new MapPoint(710.35,206.83);
+            Vector3 p=Relative(clearing);
+            bool good=WorldMap.Sites.Length>=90&&overviewMesh.vertexCount==Columns*Rows&&
+                terrainMaterial.shader.isSupported&&WorldMap.MetresPerMapUnit==2500&&
+                overviewCollider.Raycast(new Ray(p+Vector3.up*10,Vector3.down),out RaycastHit hit,20)&&Mathf.Abs(hit.point.y-p.y)<.002f;
+            focus=focusGoal=home;
+            zoom=zoomGoal=MinZoom*1.7f;
+            followArmy=true;
+            RefreshWorld();
+            yield return null;
+            Vector3 local=Relative(home);
+            float cameraMetres=Vector3.Distance(view.transform.position,local)/Metre;
+            good&=close.HasSoldier&&close.VisibleSettlements>=1&&details.LocalVertexCount==16641&&cameraMetres<14&&
+                Mathf.Abs(SoldierRig.HeightMetres-1.82f)<.001f;
+            good&=close.LoadedMedievalModels==9&&close.PlacedMedievalModels>=5&&terrainMaterial.GetTexture("_Cobblestone")!=null;
+            good&=DragZoom(1,100)<1&&DragZoom(1,-100)>1&&DragZoom(1,10000)==MinZoom&&DragZoom(1,-10000)==MaxZoom;
+            good&=details.Raycast(new Ray(local+Vector3.up*.05f,Vector3.down),origin,.1f,out RaycastHit closeHit)&&
+                Mathf.Abs(closeHit.point.y-local.y)<.001f;
+            Debug.Log($"MIDDLE_EARTH_SCALE: {WorldMap.Sites.Length} places; {cameraMetres:F2} m camera; " +
+                $"{details.LocalVertexCount} near vertices; soldier {close.HasSoldier}; settlements {close.VisibleSettlements}; " +
+                $"assets {close.LoadedMedievalModels}/{close.PlacedMedievalModels}; scale checks {good}");
+            var footsteps=new MapPoint(home.East+2.5*WorldMap.HeightScale,home.North+1.0*WorldMap.HeightScale);
+            good&=campaign.March(selectedHost,footsteps);
+            campaign.Advance();
+            good&=selectedHost.Position.Distance(footsteps)<.1*WorldMap.HeightScale;
+            zoom=zoomGoal=1270;
+            RefreshWorld();
+            good&=!close.HasSoldier&&!details.LocalVisible&&campaign.March(selectedHost,clearing);
+            while(campaign.Day<4&&selectedHost.Marching)campaign.Advance();
+            SetLayer(Layer.Weather);
+            good&=selectedHost.Position.Distance(clearing)<.01&&!campaign.March(selectedHost,new MapPoint(50,350));
+            good&=CheckVictoryContinuation();
+            if(good)Debug.Log("MIDDLE_EARTH_SMOKE_PASS");
+            else Debug.LogError("Middle-earth scale, terrain, or open-ground smoke check failed.");
+            Application.Quit(good?0:1);
+        }
+
+        static bool CheckVictoryContinuation(){
+            var match=new Campaign();
+            Host guard=match.Hosts[0],riders=match.Hosts[1];
+            while(match.Recruit(guard)){}
+            if(!match.March(guard,WorldMap.Position(WorldMap.BlackGate))||
+                !match.March(riders,WorldMap.Position(WorldMap.MinasTirith)))return false;
+            while(match.Day<25&&!match.Won&&!match.Lost){
+                if(!guard.Marching&&match.Owner(WorldMap.BlackGate)!=Realm.Mordor){
+                    while(match.Recruit(guard)){}
+                    match.March(guard,WorldMap.Position(WorldMap.BaradDur));
+                }
+                match.Advance();
+            }
+            if(!match.Won)return false;
+            int victory=match.OutcomeDay;
+            var target=new MapPoint(guard.Position.East+.001,guard.Position.North+.0004);
+            if(!match.March(guard,target))return false;
+            while(match.Day<26)match.Advance();
+            bool continued=match.Won&&match.OutcomeDay==victory&&match.Day==26&&guard.Position.Distance(target)<.00005;
+            Debug.Log($"MIDDLE_EARTH_POST_VICTORY: outcome on day {victory+1}; current day {match.Day+1}; marching after victory {continued}");
+            return continued;
+        }
+
+        void OnGUI(){
+            if(view==null)return;
+            Styles();
+            LayoutHud();
+            DrawMapLabels();
+            DrawToolbar();
+            DrawArmy();
+            DrawElevation();
+            if(atlasOpen)DrawAtlas();
+            if(help)DrawHelp();
+        }
+
+        void LayoutHud(){
+            float w=Screen.width,h=Screen.height;
+            toolbarRect=new Rect(16,14,Mathf.Max(1,w-32),68);
+            armyRect=new Rect(Mathf.Max(14,(w-662)*.5f),h-100,Mathf.Min(662,w-28),86);
+            atlasRect=new Rect(16,91,Mathf.Min(364,w-32),Mathf.Max(140,h-213));
+            detailRect=new Rect(16,98,Mathf.Min(264,w*.28f),88);
+        }
+        bool OverHud(Vector2 point){
+            return toolbarRect.Contains(point)||armyRect.Contains(point)||(atlasOpen&&atlasRect.Contains(point))||
+                (!atlasOpen&&detailRect.Contains(point))||(help&&new Rect(Screen.width*.5f-220,94,440,113).Contains(point));
+        }
+
+        void DrawMapLabels(){
+            occupied.Clear();
+            if(labels&&zoom>.07f){
+                for(int order=0;order<3;order++){
+                    for(int i=0;i<WorldMap.Sites.Length;i++){
+                        Site place=WorldMap.Sites[i];
+                        int priority=i==selectedSite?0:i<23||place.Size==PlaceSize.City||place.Size==PlaceSize.Fort?1:2;
+                        if(priority!=order||priority==2&&zoom>145)continue;
+                        MapPoint point=WorldMap.Position(i);
+                        if(i!=selectedSite&&point.Distance(focus)>zoom*2.2+.18)continue;
+                        DrawPin(i,point,i==selectedSite);
+                    }
+                }
+            }
+            if(zoom>.075f){
+                foreach(Host host in campaign.Hosts){
+                    MapPoint p=DisplayPosition(host);
+                    if(!Project(p,Mathf.Clamp(zoom*.019f,.028f,6),out Vector2 at)||OverHud(at))continue;
+                    float size=host==selectedHost?13:10;
+                    Rect sign=new Rect(at.x-size*.5f,at.y-size*.5f,size,size);
+                    Tinted(sign,host==selectedHost?Gold:RealmColors[(int)host.Realm]);
+                    if(host.Allied&&Clicked(sign,0)){SelectArmy(host);Event.current.Use();}
+                }
+            }
+            if(selectedSite<0&&Project(inspected,Mathf.Clamp(zoom*.0017f,.35f*Metre,.32f),out Vector2 cross)&&!OverHud(cross)){
+                Tinted(new Rect(cross.x-6,cross.y-1,13,2),Gold);
+                Tinted(new Rect(cross.x-1,cross.y-6,2,13),Gold);
+            }
+            Event ev=Event.current;
+            if(ev.type==EventType.MouseDown&&ev.button==0&&!OverHud(ev.mousePosition)&&
+                TryPick(new Vector3(ev.mousePosition.x,Screen.height-ev.mousePosition.y),out MapPoint ground)){
+                Inspect(ground,WorldMap.NearestSite(ground,Mathf.Clamp(zoom*.014f,.0003f,3)));
+                ev.Use();
+            }
+        }
+
+        bool Project(MapPoint point,float lift,out Vector2 at){
+            Vector3 pixel=view.WorldToScreenPoint(Relative(point)+Vector3.up*lift);
+            at=new Vector2(pixel.x,Screen.height-pixel.y);
+            return pixel.z>0&&at.x>8&&at.x<Screen.width-8&&at.y>8&&at.y<Screen.height-8;
+        }
+        void DrawPin(int index,MapPoint point,bool focusPin){
+            if(!Project(point,Mathf.Clamp(zoom*.0043f,.34f*Metre,.65f),out Vector2 at)||OverHud(at))return;
+            string name=WorldMap.Sites[index].Name;
+            float width=placeLabel.CalcSize(new GUIContent(name)).x;
+            Rect tag=new Rect(at.x+7,at.y-8,width+10,18);
+            foreach(Rect existing in occupied)if(existing.Overlaps(tag)&&!focusPin)return;
+            Tinted(new Rect(at.x-2,at.y-2,5,5),focusPin?Gold:RealmColors[(int)campaign.Owner(index)]);
+            GUI.DrawTexture(tag,chip);
+            GUI.Label(new Rect(tag.x+4,tag.y,tag.width-6,tag.height),name,placeLabel);
+            occupied.Add(tag);
+            if(Clicked(new Rect(at.x-5,at.y-7,width+20,16),0)){
+                Inspect(point,index);
+                Event.current.Use();
+            }
+        }
+
+        void DrawToolbar(){
+            float w=Screen.width;
+            Panel(toolbarRect);
+            GUI.Label(new Rect(31,20,230,34),"MIDDLE-EARTH",title);
+            GUI.Label(new Rect(33,52,250,20),"THIRD AGE  /  DAY "+(campaign.Day+1),small);
+            float gap=5;
+            float item=Mathf.Clamp((w-275)/5,47,82);
+            float left=Mathf.Max(w<640?173:232,(w-(item*5+gap*4))*.5f);
+            for(int i=0;i<3;i++)if(Button(new Rect(left+i*(item+gap),35,item,31),((Layer)i).ToString(),layer==(Layer)i))SetLayer((Layer)i);
+            if(Button(new Rect(left+3*(item+gap),35,item,31),"Atlas",atlasOpen)){atlasOpen=!atlasOpen;help=false;}
+            if(Button(new Rect(left+4*(item+gap),35,item,31),"Sky"))SkyView();
+            if(w>=760){
+                GUI.Label(new Rect(w-202,28,100,38),campaign.Treasury+" silver",center);
+                if(Button(new Rect(w-94,35,53,31),"?",help)){help=!help;atlasOpen=false;}
+            }
+            if(!atlasOpen&&detailRect.width>=172){
+                Panel(detailRect);
+                Site site=selectedSite<0?null:WorldMap.Sites[selectedSite];
+                Land ground=WorldMap.Sample(inspected);
+                Conditions weather=WorldMap.Weather(inspected.East,inspected.North,campaign.Day);
+                GUI.Label(new Rect(detailRect.x+12,detailRect.y+6,detailRect.width-22,26),site?.Name??"Selected ground",section);
+                GUI.Label(new Rect(detailRect.x+12,detailRect.y+34,detailRect.width-22,22),
+                    $"{ground.Altitude:0} m   ·   {ground.Biome}   ·   {weather.Temperature:0} °C",small);
+                GUI.Label(new Rect(detailRect.x+12,detailRect.y+57,detailRect.width-22,18),
+                    site==null?weather.Sky.ToString():site.Region+"  ·  "+RealmName(campaign.Owner(selectedSite)),small);
+            }
+        }
+
+        void DrawArmy(){
+            Panel(armyRect);
+            float x=armyRect.x+12,y=armyRect.y+9,w=armyRect.width;
+            float armyWidth=Mathf.Min(164,(w-198)*.5f);
+            float cursor=x;
+            foreach(Host host in campaign.Hosts){
+                if(!host.Allied)continue;
+                string name=host.Realm==Realm.Gondor?"Gondor guard":"Riders of Rohan";
+                if(Button(new Rect(cursor,y,armyWidth,25),name+"   "+host.Strength,host==selectedHost))SelectArmy(host);
+                cursor+=armyWidth+5;
+            }
+            float nextWidth=Mathf.Min(127,w*.21f);
+            if(Button(new Rect(armyRect.xMax-12-nextWidth,y,nextWidth,25),"Advance day"))NextDay();
+            if(selectedHost!=null){
+                GUI.Label(new Rect(x,y+32,103,20),selectedHost.Provisions+"/16 supplies",small);
+                if(Button(new Rect(x+104,y+30,88,25),"Soldier [F]",followArmy))FocusSoldier();
+                if(selectedHost.Marching){
+                    if(Button(new Rect(x+197,y+30,52,25),"Halt")){campaign.Halt(selectedHost);RefreshRoute();}
+                }else if(campaign.CanRecruit(selectedHost)){
+                    if(Button(new Rect(x+197,y+30,114,25),"Reinforce · 6"))campaign.Recruit(selectedHost);
+                }
+            }
+            string scale=zoom*WorldMap.MetresPerMapUnit<1000?
+                $"{zoom*WorldMap.MetresPerMapUnit:0.#} m camera":$"{zoom*WorldMap.MetresPerMapUnit/1000:0.#} km camera";
+            GUI.Label(new Rect(armyRect.xMax-117,y+35,108,20),scale,small);
+            string outcome=campaign.OutcomeDay<0?"":(campaign.Won?"Victory":"Defeat")+$" on day {campaign.OutcomeDay+1} · Free play";
+            string feedback=string.IsNullOrEmpty(status)?
+                (outcome.Length>0?outcome:"Right-click to march  ·  Middle-drag to zoom  ·  Hover to read elevation"):status;
+            GUI.Label(new Rect(x,armyRect.yMax-21,w-18,18),feedback,small);
+            if(outcome.Length>0)GUI.Label(new Rect(Screen.width-198,83,187,20),outcome,small);
+        }
+
+        void DrawElevation(){
+            if(!hasProbe)return;
+            var rect=new Rect(Screen.width-195,Screen.height-51,178,34);
+            if(rect.Overlaps(armyRect))rect.y=armyRect.y-45;
+            Panel(rect);
+            string terrain=WorldMap.Sample(probePoint).Biome.ToString();
+            GUI.Label(new Rect(rect.x+9,rect.y+6,rect.width-16,23),
+                $"Elevation {probeAltitude:N0} m  ·  {terrain}",small);
+        }
+
+        void DrawAtlas(){
+            Panel(atlasRect);
+            GUILayout.BeginArea(new Rect(atlasRect.x+12,atlasRect.y+10,atlasRect.width-24,atlasRect.height-18));
+            GUILayout.Label("SETTLEMENT ATLAS",section);
+            GUILayout.Label(WorldMap.Sites.Length+" named places",small);
+            search=GUILayout.TextField(search);
+            atlasScroll=GUILayout.BeginScrollView(atlasScroll);
+            for(int i=0;i<WorldMap.Sites.Length;i++){
+                Site site=WorldMap.Sites[i];
+                if(search.Length>0&&site.Name.IndexOf(search,StringComparison.OrdinalIgnoreCase)<0&&
+                    site.Region.IndexOf(search,StringComparison.OrdinalIgnoreCase)<0)continue;
+                if(GUILayout.Button(site.Name+"  ·  "+site.Region,i==selectedSite?active:flat,GUILayout.Height(26))){
+                    MapPoint p=WorldMap.Position(i);
+                    Inspect(p,i);
+                    FlyTo(p,site.Size==PlaceSize.City?.55f:.28f);
+                    atlasOpen=false;
+                }
+            }
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
+        void DrawHelp(){
+            var rect=new Rect(Screen.width*.5f-220,94,440,113);
+            Panel(rect);
+            GUI.Label(new Rect(rect.x+14,rect.y+8,410,98),
+                "Hold middle mouse and drag up to zoom in, down to zoom out.\nHover over terrain for elevation. Right-click to march.\nWASD pans  ·  Shift + right-drag orbits  ·  F follows a soldier\nHome shows the map  ·  Space advances the day.",body);
+        }
+
+        static string RealmName(Realm realm){
+            return realm==Realm.FreePeoples?"Free Peoples":realm==Realm.Wild?"Unaligned":realm.ToString();
+        }
+        static bool Clicked(Rect rect,int button){
+            Event ev=Event.current;
+            return ev.type==EventType.MouseDown&&ev.button==button&&rect.Contains(ev.mousePosition);
+        }
+        void Panel(Rect rect){
+            GUI.DrawTexture(rect,panel);
+            GUI.DrawTexture(new Rect(rect.x,rect.y,rect.width,1),edge);
+        }
+        static void Tinted(Rect rect,Color color){
+            GUI.color=color;
+            GUI.DrawTexture(rect,Texture2D.whiteTexture);
+            GUI.color=Color.white;
+        }
+        bool Button(Rect rect,string text,bool isActive=false){return GUI.Button(rect,text,isActive?active:flat);}
+        void Styles(){
+            if(title!=null)return;
+            panel=Solid(new Color(.062f,.085f,.087f,.94f));
+            chip=Solid(new Color(.16f,.20f,.197f,.92f));
+            selected=Solid(new Color(.29f,.255f,.17f,.96f));
+            hover=Solid(new Color(.26f,.31f,.28f,.96f));
+            edge=Solid(new Color(.46f,.40f,.29f,.90f));
+            title=new GUIStyle(GUI.skin.label){fontSize=24,fontStyle=FontStyle.Bold};
+            title.normal.textColor=Gold;
+            section=new GUIStyle(title){fontSize=16};
+            body=new GUIStyle(GUI.skin.label){fontSize=13,wordWrap=true};
+            body.normal.textColor=Ivory;
+            small=new GUIStyle(body){fontSize=11,wordWrap=false};
+            small.normal.textColor=Muted;
+            center=new GUIStyle(body){alignment=TextAnchor.MiddleCenter};
+            placeLabel=new GUIStyle(small){alignment=TextAnchor.MiddleLeft};
+            placeLabel.normal.textColor=Ivory;
+            flat=new GUIStyle(GUI.skin.button){fontSize=12,alignment=TextAnchor.MiddleCenter,border=new RectOffset(),padding=new RectOffset(6,6,2,2)};
+            flat.normal.background=chip;flat.normal.textColor=Ivory;
+            flat.hover.background=hover;flat.hover.textColor=Ivory;
+            flat.active.background=selected;flat.active.textColor=Gold;
+            active=new GUIStyle(flat);
+            active.normal.background=selected;active.normal.textColor=Gold;
+        }
+        static Texture2D Solid(Color color){
+            var texture=new Texture2D(1,1,TextureFormat.RGBA32,false);
+            texture.SetPixel(0,0,color);texture.Apply();
+            return texture;
+        }
+
+        void OnDestroy(){
+            details?.Dispose();
+            close?.Dispose();
+            foreach(UnityEngine.Object asset in new UnityEngine.Object[]{overviewMesh,terrainMaterial,sceneryMaterial,
+                unitMaterial,skyMaterial,routeMaterial,shadowMaterial,precipitationMaterial,panel,chip,selected,hover,edge})
+                if(asset!=null)Destroy(asset);
+        }
+    }
+}

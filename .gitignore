@@ -1,0 +1,26 @@
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Bb]uild/
+/[Bb]uilds/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+/.vs/
+/.idea/
+/*.csproj
+/*.sln
+/*.user
+/*.log
+
+# Unpacked Windows player in this workspace
+/D3D12/
+/MiddleEarth_Data/
+/MonoBleedingEdge/
+/MiddleEarth.exe
+/UnityCrashHandler64.exe
+/UnityPlayer.dll
+/AssetCredits.txt
+/Kenney-License.txt
+/MiddleEarth*.zip

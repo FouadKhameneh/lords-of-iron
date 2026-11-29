@@ -1,0 +1,7 @@
+{
+  "name": "com.middleearth.fieldcraft",
+  "version": "1.0.0",
+  "displayName": "Middle-earth Fieldcraft Kit",
+  "description": "Metre-scaled infantry rigs with original armour, shields, and walk animation.",
+  "unity": "6000.0"
+}
