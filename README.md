@@ -19,14 +19,17 @@ The roster has 42 playable starts, including the four principal Elven realms, al
 | Shift + right drag | Orbit and tilt |
 | Left click | Inspect ground, a settlement, or an army marker |
 | Right click | Move the selected army to reachable ground at the clicked coordinates |
-| Space | Advance one campaign day |
+| Space or Pause / Resume | Pause or resume time. You can give orders while paused |
+| ¼×, 1×, 2×, 4× | Change the speed of the running campaign clock |
 | 1, 2, 3 | Terrain, realm control, or weather |
 | L | Toggle map labels |
 | Atlas | Search the 129 named locations and fly to a settlement |
 
 Gondor must hold Minas Tirith while taking the Black Gate and Barad-dûr. The faction picker and in-game help show the objectives for other starts. Weather and terrain affect marches. Friendly settlements resupply units. Your own settlements also provide reinforcements.
 
-After victory or defeat, the result remains recorded and the campaign continues in free play. Advance days and give orders to any surviving allied armies.
+Time starts running as soon as you start a campaign. One campaign day takes 45 seconds at 1×. Armies march, encounter opponents, and capture places throughout the day. Supplies and income update at midnight. The campaign clock pauses while the faction picker is open or the game window loses focus.
+
+After victory or defeat, the result remains recorded and time continues in free play. You can give orders to your surviving armies.
 
 ## Geographic scale
 
@@ -47,4 +50,4 @@ Settlements remain visible as simplified 3D silhouettes at map scale, even with 
 
 Models from the [Kenney Fantasy Town Kit](https://kenney.nl/assets/fantasy-town-kit) furnish settlements with carts, market stalls, lanterns, fences, fountains, stonework, rocks and trees. The [Poly Haven Cobblestone Floor 001](https://polyhaven.com/a/cobblestone_floor_001) scan by Rob Tuytel supplies stone paving at its 2.4 m texture scale. Both assets use CC0. See `Assets/MiddleEarth/Resources/Medieval/AssetCredits.txt`.
 
-Select **Middle-earth → Build Windows x64** to produce `Builds/Windows/MiddleEarth.exe`. Launch it with `--middle-earth-smoke` to check terrain relief and collision, slope-aware marching, camera scale and orbit, imported models, water rejection, and free play after victory.
+Select **Middle-earth → Build Windows x64** to produce `Builds/Windows/MiddleEarth.exe`. Launch it with `--middle-earth-smoke` to check terrain relief and collision, slope-aware marching, camera scale and orbit, imported models, water rejection, faction starts, and the continuous campaign clock.

@@ -34,7 +34,8 @@ namespace MiddleEarth {
             yaw=0;
             manualPitch=null;
             followArmy=flying=dragging=dragged=orbitDragging=hasProbe=false;
-            animationStart=-2;
+            clockPaused=false;
+            clockRate=1;
             choosingFaction=help=atlasOpen=false;
             search="";
             status=campaign.Player.Objective;

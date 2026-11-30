@@ -12,22 +12,30 @@ namespace MiddleEarth {
         public MapPoint Destination { get { return Marching?Route[Route.Length-1]:Position; } }
         internal MapPoint[] Route=Array.Empty<MapPoint>();
         internal int Waypoint;
-        internal readonly List<MapPoint> Travelled=new List<MapPoint>();
+        internal MapPoint PreviousPosition,SegmentEnd;
+        internal double SegmentCost;
+        internal int SegmentDay;
+        internal bool SegmentEndsLeg;
 
         internal Host(string name,Realm realm,int site,int strength){
-            Name=name; Realm=realm; Position=WorldMap.Position(site); Strength=strength; Provisions=12;
+            Name=name; Realm=realm; Position=PreviousPosition=WorldMap.Position(site); Strength=strength; Provisions=12;
         }
     }
 
     public sealed class Campaign {
         const double StationRange=9, EncounterRange=7;
+        const int StepsPerDay=240;
         readonly Realm[] ownership=new Realm[WorldMap.Sites.Length];
         readonly TerrainRoutes navigation=new TerrainRoutes();
         readonly List<Host> hosts=new List<Host>();
+        readonly List<Host> moved=new List<Host>();
         readonly List<string> dispatches=new List<string>();
         public IReadOnlyList<Host> Hosts { get { return hosts; } }
         public IReadOnlyList<string> Dispatches { get { return dispatches; } }
-        public int Day { get; private set; }
+        long elapsedSteps;
+        double pendingSteps;
+        public int Day { get { return (int)(elapsedSteps/StepsPerDay); } }
+        public double ElapsedDays { get { return (elapsedSteps+pendingSteps)/StepsPerDay; } }
         public Faction Player { get; }
         public int Treasury { get; private set; }
         public bool Won { get; private set; }
@@ -79,6 +87,7 @@ namespace MiddleEarth {
             if(!Controls(host)||!host.Marching)return;
             host.Route=Array.Empty<MapPoint>();
             host.Waypoint=0;
+            host.SegmentCost=0;
             Report(host.Name+" halted.");
         }
 
@@ -87,21 +96,41 @@ namespace MiddleEarth {
             if(path.Length==0)return false;
             host.Route=path;
             host.Waypoint=0;
+            host.SegmentCost=0;
             return true;
         }
 
-        public void Advance(){
-            Day++;
-            if(Day%2==0)Treasury+=3+(Owner(Player.Home)==Player.Id?2:0);
-            var turn=hosts.ToArray();
-            foreach(Host host in turn){
-                host.Travelled.Clear();
-                if(!hosts.Contains(host))continue;
-                if(host.Realm!=Player.Id&&!host.Marching)PlanRaid(host);
-                Supply(host);
-                if(host.Strength==0){Remove(host,"disbanded from lack of provisions.");continue;}
-                Move(host);
+        public MapPoint DisplayPosition(Host host){
+            return host.PreviousPosition.Towards(host.Position,pendingSteps);
+        }
+
+        public void Elapse(double days){
+            if(days<=0||double.IsNaN(days)||double.IsInfinity(days))return;
+            pendingSteps+=days*StepsPerDay;
+            while(pendingSteps+1e-9>=1){
+                pendingSteps=Math.Max(0,pendingSteps-1);
+                Step();
             }
+        }
+
+        public void Advance(){Elapse(1);}
+
+        void Step(){
+            if(elapsedSteps%StepsPerDay==0){
+                foreach(Host host in hosts){
+                    if(host.Realm!=Player.Id&&!host.Marching)PlanRaid(host,Day+1);
+                }
+            }
+            moved.Clear();
+            foreach(Host host in hosts){
+                host.PreviousPosition=host.Position;
+                if(host.Marching&&Move(host))moved.Add(host);
+            }
+            foreach(Host host in moved){
+                if(hosts.Contains(host))ResolveGround(host);
+            }
+            elapsedSteps++;
+            if(elapsedSteps%StepsPerDay==0)Midnight();
             if(OutcomeDay>=0)return;
             Lost=Owner(Player.Home)!=Player.Id||!hosts.Exists(h=>h.Realm==Player.Id);
             Won=!Lost&&HoldsObjective(Player.Target)&&(Player.SecondTarget<0||HoldsObjective(Player.SecondTarget));
@@ -112,18 +141,27 @@ namespace MiddleEarth {
             }
         }
 
+        void Midnight(){
+            if(Day%2==0)Treasury+=3+(Owner(Player.Home)==Player.Id?2:0);
+            for(int i=hosts.Count-1;i>=0;i--){
+                Host host=hosts[i];
+                Supply(host);
+                if(host.Strength==0)Remove(host,"disbanded from lack of provisions.");
+            }
+        }
+
         bool HoldsObjective(int site){return Owner(site)==Player.Id;}
 
-        void PlanRaid(Host host){
+        void PlanRaid(Host host,int day){
             if(Player.Id==Realm.Gondor&&host.Realm==Realm.Mordor){
                 int station=Station(host);
                 int objective=Owner(WorldMap.Osgiliath)==Realm.Gondor?WorldMap.Osgiliath:WorldMap.MinasTirith;
-                if(Day>=3||station!=WorldMap.BaradDur)Assign(host,WorldMap.Position(objective));
+                if(day>=3||station!=WorldMap.BaradDur)Assign(host,WorldMap.Position(objective));
                 return;
             }
             // Nearby rivals occasionally test the player's border. Other forces garrison their own seats.
             Faction rival=Factions.Get(host.Realm);
-            if(Day%7!=5||Factions.Allied(host.Realm,Player.Id)||host.Realm!=Owner(Player.Target)||
+            if(day%7!=5||Factions.Allied(host.Realm,Player.Id)||host.Realm!=Owner(Player.Target)||
                 Station(host)!=rival.Home||host.Position.Distance(WorldMap.Position(Player.Home))>94)return;
             Assign(host,WorldMap.Position(Player.Home));
         }
@@ -140,27 +178,32 @@ namespace MiddleEarth {
             if(host.Provisions==0)host.Strength=Math.Max(0,host.Strength-6);
         }
 
-        void Move(Host host){
-            double pace=host.Realm==Realm.Rohan||host.Realm==Realm.Westfold||host.Realm==Realm.Khand?83:70;
+        bool Move(Host host){
+            double pace=(host.Realm==Realm.Rohan||host.Realm==Realm.Westfold||host.Realm==Realm.Khand?83d:70d)/StepsPerDay;
             if(host.Provisions==0)pace*=.7;
-            host.Travelled.Add(host.Position);
-            while(host.Marching&&pace>.03){
-                MapPoint target=host.Route[host.Waypoint],start=host.Position;
-                double distance=start.Distance(target);
-                if(distance<.0000001){host.Position=target;host.Waypoint++;continue;}
-                double step=Math.Min(distance,2);
-                MapPoint next=start.Towards(target,step/distance);
-                double weather=WorldMap.Weather(start.East,start.North,Day).Travel;
-                double cost=TerrainRoutes.MovementCost(start,next)/weather;
-                if(pace<cost){host.Position=start.Towards(next,pace/cost);pace=0;}
-                else {
-                    host.Position=next;
-                    pace-=cost;
-                    if(step==distance)host.Waypoint++;
+            bool travelled=false;
+            while(host.Marching&&pace>1e-8){
+                if(host.SegmentCost<=1e-8||host.SegmentDay!=Day){
+                    MapPoint target=host.Route[host.Waypoint];
+                    double distance=host.Position.Distance(target);
+                    host.SegmentEndsLeg=distance<=2;
+                    host.SegmentEnd=host.SegmentEndsLeg?target:host.Position.Towards(target,2/distance);
+                    double weather=WorldMap.Weather(host.Position.East,host.Position.North,Day).Travel;
+                    host.SegmentCost=TerrainRoutes.MovementCost(host.Position,host.SegmentEnd)/weather;
+                    host.SegmentDay=Day;
                 }
-                host.Travelled.Add(host.Position);
-                if(!ResolveGround(host))return;
+                travelled|=host.Position.Distance(host.SegmentEnd)>1e-8;
+                if(pace<host.SegmentCost){
+                    host.Position=host.Position.Towards(host.SegmentEnd,pace/host.SegmentCost);
+                    host.SegmentCost-=pace;
+                    break;
+                }
+                host.Position=host.SegmentEnd;
+                pace-=host.SegmentCost;
+                host.SegmentCost=0;
+                if(host.SegmentEndsLeg)host.Waypoint++;
             }
+            return travelled;
         }
 
         bool ResolveGround(Host host){
@@ -188,13 +231,18 @@ namespace MiddleEarth {
             }
             if(station>=0&&!Supports(host,Owner(station))){
                 ownership[station]=host.Realm;
+                TerritoryRevision++;
                 host.Provisions=Math.Min(16,host.Provisions+WorldMap.Sites[station].Stores);
             }
             return true;
         }
 
+        public int TerritoryRevision { get; private set; }
+        public int DispatchRevision { get; private set; }
+
         void Remove(Host host,string reason){hosts.Remove(host);Report(host.Name+" "+reason);}
         void Report(string message){
+            DispatchRevision++;
             dispatches.Insert(0,message);
             if(dispatches.Count>6)dispatches.RemoveAt(dispatches.Count-1);
         }

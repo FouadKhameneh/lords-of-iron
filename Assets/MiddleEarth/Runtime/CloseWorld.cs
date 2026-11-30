@@ -38,7 +38,7 @@ namespace MiddleEarth {
             distant=new DistantSettlements(root,distantShader,height);
         }
 
-        public void Update(MapPoint focus,MapPoint origin,float zoom,Host selected,MapPoint displayPosition,float animating,
+        public void Update(MapPoint focus,MapPoint origin,float zoom,Host selected,MapPoint displayPosition,float stridePhase,
                            Camera camera,bool groundChanged){
             if(groundChanged)groundRevision++;
             distant.Update(camera,origin,zoom);
@@ -85,7 +85,7 @@ namespace MiddleEarth {
                 rig.Root.localPosition=Relative(p,origin,height(p));
                 rig.Root.localScale=Vector3.one*(Unit*figureScale);
                 rig.Root.localRotation=facing;
-                rig.Pose(Time.unscaledTime*8+i*.81f,animating);
+                rig.Pose(stridePhase+i*.81f,selected.Marching?1:0);
                 var shadowAt=new MapPoint(p.East+.21*Unit,p.North-.16*Unit);
                 shadows[i].gameObject.SetActive(true);
                 shadows[i].localPosition=Relative(shadowAt,origin,height(shadowAt)+.032f*Unit);
