@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 
 namespace MiddleEarth {
-    public sealed class CampaignView : MonoBehaviour {
+    public sealed partial class CampaignView : MonoBehaviour {
         enum Layer { Terrain, Realms, Weather }
         const int Columns=601,Rows=401,Spacing=2;
         const float MinZoom=.0012f,MaxZoom=2200,Metre=(float)WorldMap.HeightScale;
@@ -20,10 +20,6 @@ namespace MiddleEarth {
             new Color(.09f,.23f,.27f),new Color(.14f,.32f,.33f),new Color(.40f,.47f,.25f),
             new Color(.20f,.31f,.155f),new Color(.27f,.33f,.20f),new Color(.43f,.45f,.28f),
             new Color(.44f,.42f,.37f),new Color(.82f,.87f,.89f),new Color(.35f,.24f,.20f)
-        };
-        static readonly Color[] RealmColors={
-            new Color(.42f,.66f,.52f),new Color(.43f,.65f,.81f),new Color(.78f,.71f,.41f),
-            new Color(.76f,.32f,.27f),new Color(.56f,.55f,.51f)
         };
         static readonly Color[] WeatherColors={
             new Color(.74f,.66f,.42f),new Color(.56f,.60f,.63f),new Color(.32f,.52f,.78f),
@@ -69,8 +65,6 @@ namespace MiddleEarth {
 
         void Start(){
             Application.targetFrameRate=60;
-            campaign=new Campaign();
-            selectedHost=campaign.Hosts[0];
             view=new GameObject("Campaign Camera",typeof(Camera)).GetComponent<Camera>();
             view.transform.SetParent(transform);
             view.fieldOfView=49;
@@ -104,7 +98,13 @@ namespace MiddleEarth {
             route.numCapVertices=4;
             route.positionCount=0;
             RefreshWorld();
-            if(Array.IndexOf(Environment.GetCommandLineArgs(),"--middle-earth-smoke")>=0)StartCoroutine(Smoke());
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"--middle-earth-smoke")>=0){
+                BeginCampaign(Realm.Gondor);
+                focus=focusGoal=FirstView;
+                zoom=zoomGoal=615;
+                RefreshWorld();
+                StartCoroutine(Smoke());
+            }
         }
 
         static Material Make(string name){
@@ -169,7 +169,7 @@ namespace MiddleEarth {
                 if(land[i].Biome!=Biome.Sea){
                     if(layer==Layer.Realms){
                         if(nearest[i]<0)nearest[i]=WorldMap.NearestSite(new MapPoint(x*Spacing,z*Spacing),double.PositiveInfinity);
-                        pigment=Color.Lerp(pigment,RealmColors[(int)campaign.Owner(nearest[i])],.64f);
+                        pigment=Color.Lerp(pigment,FactionTint(campaign.Owner(nearest[i])),.64f);
                     }else if(weather!=null){
                         float u=x*Spacing/40f,v=z*Spacing/40f;
                         int a=Mathf.Min(29,(int)u),b=Mathf.Min(19,(int)v);
@@ -187,7 +187,7 @@ namespace MiddleEarth {
         void SetLayer(Layer next){if(next!=layer){layer=next;Paint();}}
 
         void Update(){
-            if(view==null)return;
+            if(view==null||choosingFaction)return;
             Vector3 mouse=Input.mousePosition;
             bool overHud=OverHud(new Vector2(mouse.x,Screen.height-mouse.y));
             float wheel=overHud?0:Input.mouseScrollDelta.y;
@@ -306,7 +306,7 @@ namespace MiddleEarth {
             view.farClipPlane=Mathf.Clamp(zoom*8+2,4,6500);
             view.transform.SetPositionAndRotation(at,Quaternion.LookRotation(center-at));
             route.widthMultiplier=Mathf.Clamp(zoom*.0027f,.20f*Metre,2.8f);
-            air.Update(at,WorldMap.Weather(focus.East,focus.North,campaign.Day),zoom);
+            air.Update(at,WorldMap.Weather(focus.East,focus.North,campaign?.Day??0),zoom);
             close.Update(focus,origin,zoom,selectedHost,selectedHost==null?focus:DisplayPosition(selectedHost),
                 Time.unscaledTime-animationStart<.85f?1:0,view,terrainChanged||reliefChanged);
         }
@@ -360,13 +360,13 @@ namespace MiddleEarth {
             orbitDragging=false;
         }
         void FocusSoldier(){
-            if(selectedHost==null){status="Select an allied army.";return;}
+            if(selectedHost==null){status="Select one of your armies.";return;}
             FlyTo(selectedHost.Position,MinZoom*1.7f,true);
         }
         void SkyView(){FlyTo(new MapPoint(623,397),1270);}
         void SelectArmy(Host army){selectedHost=army;status="";followArmy=false;RefreshRoute();}
         void March(){
-            if(selectedHost==null){status="Select an allied army.";return;}
+            if(selectedHost==null){status="Select one of your armies.";return;}
             status=campaign.March(selectedHost,inspected)?"March ordered.":"Choose reachable ground.";
             RefreshRoute();
         }
@@ -450,6 +450,7 @@ namespace MiddleEarth {
             SetLayer(Layer.Weather);
             good&=selectedHost.Position.Distance(clearing)<.01&&!campaign.March(selectedHost,new MapPoint(50,350));
             good&=CheckVictoryContinuation();
+            good&=CheckFactionStarts();
             if(good)Debug.Log("MIDDLE_EARTH_SMOKE_PASS");
             else Debug.LogError("Middle-earth camera, terrain, or campaign smoke check failed.");
             Application.Quit(good?0:1);
@@ -485,7 +486,8 @@ namespace MiddleEarth {
             focus=focusGoal=WorldMap.Position(haysend);
             followArmy=false;
             var distances=new[]{MaxZoom,1270,40,2.2f,1.72f,1.18f,.64f,.21f,.008f};
-            bool continuous=close.DistantSiteCount==WorldMap.Sites.Length&&close.DistantBatchCount==1;
+            bool continuous=close.DistantSiteCount==WorldMap.Sites.Length&&
+                close.DistantBatchCount==(WorldMap.Sites.Length+127)/128;
             float previous=0;
             for(int i=0;i<distances.Length;i++){
                 zoom=zoomGoal=distances[i];
@@ -565,11 +567,11 @@ namespace MiddleEarth {
         }
 
         static bool CheckVictoryContinuation(){
-            var match=new Campaign();
-            Host guard=match.Hosts[0],riders=match.Hosts[1];
+            var match=new Campaign(Realm.Gondor);
+            Host guard=match.Hosts[0],reserve=match.Hosts[1];
             while(match.Recruit(guard)){}
             if(!match.March(guard,WorldMap.Position(WorldMap.BlackGate))||
-                !match.March(riders,WorldMap.Position(WorldMap.MinasTirith)))return false;
+                !match.March(reserve,WorldMap.Position(WorldMap.MinasTirith)))return false;
             while(match.Day<25&&!match.Won&&!match.Lost){
                 if(!guard.Marching&&match.Owner(WorldMap.BlackGate)!=Realm.Mordor){
                     while(match.Recruit(guard)){}
@@ -590,6 +592,7 @@ namespace MiddleEarth {
         void OnGUI(){
             if(view==null)return;
             Styles();
+            if(choosingFaction){DrawFactionMenu();return;}
             LayoutHud();
             DrawMapLabels();
             DrawToolbar();
@@ -608,7 +611,7 @@ namespace MiddleEarth {
         }
         bool OverHud(Vector2 point){
             return toolbarRect.Contains(point)||armyRect.Contains(point)||(atlasOpen&&atlasRect.Contains(point))||
-                (!atlasOpen&&detailRect.Contains(point))||(help&&new Rect(Screen.width*.5f-220,94,440,113).Contains(point));
+                (!atlasOpen&&detailRect.Contains(point))||(help&&HelpRect().Contains(point));
         }
 
         void DrawMapLabels(){
@@ -631,11 +634,13 @@ namespace MiddleEarth {
             if(zoom>.075f){
                 foreach(Host host in campaign.Hosts){
                     MapPoint p=DisplayPosition(host);
+                    bool owned=campaign.Controls(host);
+                    if(!owned&&zoom>120)continue;
                     if(!Project(p,Mathf.Clamp(zoom*.019f,.028f,6),out Vector2 at)||OverHud(at))continue;
-                    float size=host==selectedHost?13:10;
+                    float size=host==selectedHost?13:owned?10:7;
                     Rect sign=new Rect(at.x-size*.5f,at.y-size*.5f,size,size);
-                    Tinted(sign,host==selectedHost?Gold:RealmColors[(int)host.Realm]);
-                    if(host.Allied&&Clicked(sign,0)){SelectArmy(host);Event.current.Use();}
+                    Tinted(sign,host==selectedHost?Gold:FactionTint(host.Realm));
+                    if(owned&&Clicked(sign,0)){SelectArmy(host);Event.current.Use();}
                 }
             }
             if(selectedSite<0&&Project(inspected,Mathf.Clamp(zoom*.0017f,.35f*Metre,.32f),out Vector2 cross)&&!OverHud(cross)){
@@ -661,7 +666,7 @@ namespace MiddleEarth {
             float width=placeLabel.CalcSize(new GUIContent(name)).x;
             Rect tag=new Rect(at.x+7,at.y-8,width+10,18);
             foreach(Rect existing in occupied)if(existing.Overlaps(tag)&&!focusPin)return;
-            Color pin=focusPin?Gold:RealmColors[(int)campaign.Owner(index)];
+            Color pin=focusPin?Gold:FactionTint(campaign.Owner(index));
             pin.a*=opacity;
             Tinted(new Rect(at.x-2,at.y-2,5,5),pin);
             GUI.color=new Color(1,1,1,opacity);
@@ -679,7 +684,7 @@ namespace MiddleEarth {
             float w=Screen.width;
             Panel(toolbarRect);
             GUI.Label(new Rect(31,20,230,34),"MIDDLE-EARTH",title);
-            GUI.Label(new Rect(33,52,250,20),"THIRD AGE  /  DAY "+(campaign.Day+1),small);
+            GUI.Label(new Rect(33,52,250,20),campaign.Player.Name+"  /  DAY "+(campaign.Day+1),small);
             float gap=5;
             float item=Mathf.Clamp((w-275)/5,47,82);
             float left=Mathf.Max(w<640?173:232,(w-(item*5+gap*4))*.5f);
@@ -709,9 +714,8 @@ namespace MiddleEarth {
             float armyWidth=Mathf.Min(164,(w-198)*.5f);
             float cursor=x;
             foreach(Host host in campaign.Hosts){
-                if(!host.Allied)continue;
-                string name=host.Realm==Realm.Gondor?"Gondor guard":"Riders of Rohan";
-                if(Button(new Rect(cursor,y,armyWidth,25),name+"   "+host.Strength,host==selectedHost))SelectArmy(host);
+                if(!campaign.Controls(host))continue;
+                if(Button(new Rect(cursor,y,armyWidth,25),host.Name+"   "+host.Strength,host==selectedHost))SelectArmy(host);
                 cursor+=armyWidth+5;
             }
             float nextWidth=Mathf.Min(127,w*.21f);
@@ -765,15 +769,19 @@ namespace MiddleEarth {
             GUILayout.EndScrollView();
             GUILayout.EndArea();
         }
+        Rect HelpRect(){return new Rect(Screen.width*.5f-220,94,440,177);}
+
         void DrawHelp(){
-            var rect=new Rect(Screen.width*.5f-220,94,440,113);
+            Rect rect=HelpRect();
             Panel(rect);
             GUI.Label(new Rect(rect.x+14,rect.y+8,410,98),
                 "Middle-drag left or right to orbit and up or down to tilt.\nScroll to zoom. Hover over terrain for elevation.\nWASD pans  ·  Right-click marches  ·  F follows a soldier\nHome shows the map  ·  Space advances the day.",body);
+            GUI.Label(new Rect(rect.x+14,rect.y+86,410,40),campaign.Player.Objective,body);
+            if(Button(new Rect(rect.x+14,rect.y+132,134,29),"New campaign"))OpenFactionMenu();
         }
 
         static string RealmName(Realm realm){
-            return realm==Realm.FreePeoples?"Free Peoples":realm==Realm.Wild?"Unaligned":realm.ToString();
+            return realm==Realm.Wild?"Unaligned":Factions.Get(realm).Name;
         }
         static bool Clicked(Rect rect,int button){
             Event ev=Event.current;

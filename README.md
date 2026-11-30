@@ -2,7 +2,9 @@
 
 A continuous 3D Middle-earth strategy campaign in Unity.
 
-Open this project in **Unity 6000.0.40f1**. Select **Middle-earth → Open Campaign Scene**, then **Play**. The standalone Windows build starts in the campaign scene.
+Open this project in **Unity 6000.0.40f1**. Select **Middle-earth → Open Campaign Scene**, then **Play**. Both the editor and the standalone Windows build open the faction picker. Choose a faction and select **Start campaign**.
+
+The roster has 42 playable starts, including the four principal Elven realms, all seven Dwarf houses, the three Hobbit starts, smaller peoples of the north and forests, and separate Shadow powers. Each faction commands its own army and starts at its own seat with campaign objectives. The map uses scenario outposts for cultures whose homelands lie off-map or whose exact locations are unknown.
 
 ## Camera and orders
 
@@ -20,9 +22,9 @@ Open this project in **Unity 6000.0.40f1**. Select **Middle-earth → Open Campa
 | Space | Advance one campaign day |
 | 1, 2, 3 | Terrain, realm control, or weather |
 | L | Toggle map labels |
-| Atlas | Search the 95 named locations and fly to a settlement |
+| Atlas | Search the 129 named locations and fly to a settlement |
 
-Hold Minas Tirith while taking the Black Gate and Barad-dûr. Weather and terrain affect marches. Friendly settlements resupply and reinforce units, and encounters can happen in open terrain.
+Gondor must hold Minas Tirith while taking the Black Gate and Barad-dûr. The faction picker and in-game help show the objectives for other starts. Weather and terrain affect marches. Friendly settlements resupply units. Your own settlements also provide reinforcements.
 
 After victory or defeat, the result remains recorded and the campaign continues in free play. Advance days and give orders to any surviving allied armies.
 
@@ -32,7 +34,7 @@ The roughly **3,000 by 2,000 km** campaign uses one physical metre convention fr
 
 Regional and continental views progressively exaggerate the vertical geometry so mountain ranges, river valleys, and passes remain legible at a distance. Close views return to metre scale. The elevation readout, slope percentage, weather, and march calculations use physical heights. Route planning accounts for slopes, and armies spend time on each climb and descent along a leg.
 
-The 95-place catalogue covers the campaign extent, with villages in the Shire and Bree-land, settlements in Rohan and Gondor, and named strongholds, harbours, and ruins. See the [Tolkien Gateway settlement index](https://tolkiengateway.net/wiki/Category:Cities,_towns_and_villages) and [Shire index](https://tolkiengateway.net/wiki/Category:Cities,_towns_and_villages_of_the_Shire) for name and region references.
+The 129-place catalogue covers the campaign extent, with villages in the Shire and Bree-land, settlements in Rohan and Gondor, and named strongholds, harbours, and ruins. See the [Tolkien Gateway settlement index](https://tolkiengateway.net/wiki/Category:Cities,_towns_and_villages) and [Shire index](https://tolkiengateway.net/wiki/Category:Cities,_towns_and_villages_of_the_Shire) for name and region references.
 
 Settlements remain visible as simplified 3D silhouettes at map scale, even with place labels hidden. Distant silhouettes keep a minimum screen size and blend into metre-scale buildings and props as the camera approaches.
 

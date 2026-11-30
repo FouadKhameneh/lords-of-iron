@@ -55,7 +55,8 @@ namespace MiddleEarth {
                 soldiers.Clear();
                 shadows.Clear();
                 army=selected;
-                Color color=army.Realm==Realm.Rohan?new Color(.30f,.44f,.24f):new Color(.21f,.27f,.42f);
+                Color color=CampaignView.FactionTint(army.Realm)*.57f;
+                color.a=1;
                 for(int i=0;i<8;i++){
                     soldiers.Add(new SoldierRig("Infantry "+(i+1),root,unitMaterial,color));
                     GameObject shade=GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -74,13 +75,15 @@ namespace MiddleEarth {
             float angle=goal.Distance(displayPosition)>.001?(float)System.Math.Atan2(goal.East-displayPosition.East,
                 goal.North-displayPosition.North)*Mathf.Rad2Deg:204;
             Quaternion facing=Quaternion.Euler(0,angle,0);
+            FactionGroup people=Factions.Get(army.Realm).Group;
+            float figureScale=people==FactionGroup.Hobbits?.62f:people==FactionGroup.Dwarves?.82f:1;
             for(int i=0;i<soldiers.Count;i++){
                 SoldierRig rig=soldiers[i];
                 Vector3 spread=i==0?Vector3.zero:facing*new Vector3(((i-1)%3-1)*2.2f,0,-2.3f-(i-1)/3*2.3f);
                 var p=new MapPoint(displayPosition.East+spread.x*Unit,displayPosition.North+spread.z*Unit);
                 rig.Root.gameObject.SetActive(true);
                 rig.Root.localPosition=Relative(p,origin,height(p));
-                rig.Root.localScale=Vector3.one*Unit;
+                rig.Root.localScale=Vector3.one*(Unit*figureScale);
                 rig.Root.localRotation=facing;
                 rig.Pose(Time.unscaledTime*8+i*.81f,animating);
                 var shadowAt=new MapPoint(p.East+.21*Unit,p.North-.16*Unit);

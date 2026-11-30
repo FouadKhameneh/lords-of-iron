@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using MiddleEarth.Settlements;
 
 namespace MiddleEarth {
-    public enum Realm { FreePeoples, Gondor, Rohan, Mordor, Wild }
     public enum Biome { Sea, River, Plains, Woodland, Marsh, Hills, Mountain, Snow, Ash }
     public enum Sky { Clear, Overcast, Rain, Fog, Snow, Ashfall }
 
@@ -50,29 +49,67 @@ namespace MiddleEarth {
         public const double HeightScale=1/MetresPerMapUnit;
         public const int MinasTirith=15, Osgiliath=16, BlackGate=17, BaradDur=19, Edoras=13;
         static readonly Site[] CentralSites={
-            new Site("Grey Havens","Lindon",174,471,Realm.FreePeoples,4,2,BuildingStyle.Harbour,PlaceSize.City),
-            new Site("Hobbiton","The Shire",266,477,Realm.FreePeoples,5,0,BuildingStyle.Hobbit,PlaceSize.Village),
-            new Site("Bree","Eriador",331,482,Realm.FreePeoples,3,1,BuildingStyle.Timber),
+            new Site("Grey Havens","Lindon",174,471,Realm.Lindon,4,2,BuildingStyle.Harbour,PlaceSize.City),
+            new Site("Hobbiton","The Shire",266,477,Realm.Shire,5,0,BuildingStyle.Hobbit,PlaceSize.Village),
+            new Site("Bree","Eriador",331,482,Realm.Bree,3,1,BuildingStyle.Timber),
             new Site("Fornost","Eriador",332,586,Realm.Wild,1,1,BuildingStyle.Ruin,PlaceSize.City),
-            new Site("Rivendell","Eriador",481,523,Realm.FreePeoples,3,2,BuildingStyle.Elven),
-            new Site("Moria","Misty Mountains",536,407,Realm.Wild,1,3,BuildingStyle.Dwarven,PlaceSize.City),
-            new Site("Caras Galadhon","Lothlórien",607,390,Realm.FreePeoples,4,2,BuildingStyle.Elven,PlaceSize.City),
-            new Site("Woodland Realm","Mirkwood",763,572,Realm.FreePeoples,4,2,BuildingStyle.Elven),
-            new Site("Erebor","Rhovanion",877,606,Realm.FreePeoples,5,3,BuildingStyle.Dwarven,PlaceSize.Fort),
-            new Site("Dale","Rhovanion",878,573,Realm.FreePeoples,4,1),
-            new Site("Dol Guldur","Mirkwood",747,387,Realm.Mordor,2,2,BuildingStyle.Mordor,PlaceSize.Fort),
-            new Site("Isengard","Gap of Rohan",488,294,Realm.Wild,2,3,BuildingStyle.Stone,PlaceSize.Fort),
-            new Site("Helm’s Deep","Westfold",505,242,Realm.Rohan,3,3,BuildingStyle.Stone,PlaceSize.Fort),
+            new Site("Rivendell","Eriador",481,523,Realm.Rivendell,3,2,BuildingStyle.Elven),
+            new Site("Moria","Misty Mountains",536,407,Realm.Moria,4,3,BuildingStyle.Dwarven,PlaceSize.City),
+            new Site("Caras Galadhon","Lothlórien",607,390,Realm.Lorien,4,2,BuildingStyle.Elven,PlaceSize.City),
+            new Site("Woodland Realm","Mirkwood",763,572,Realm.Woodland,4,2,BuildingStyle.Elven),
+            new Site("Erebor","Rhovanion",877,606,Realm.Erebor,5,3,BuildingStyle.Dwarven,PlaceSize.Fort),
+            new Site("Dale","Rhovanion",878,573,Realm.Dale,4,1),
+            new Site("Dol Guldur","Mirkwood",747,387,Realm.DolGuldur,4,2,BuildingStyle.Mordor,PlaceSize.Fort),
+            new Site("Isengard","Gap of Rohan",488,294,Realm.Isengard,4,3,BuildingStyle.Stone,PlaceSize.Fort),
+            new Site("Helm's Deep","Westfold",505,242,Realm.Westfold,4,3,BuildingStyle.Stone,PlaceSize.Fort),
             new Site("Edoras","Rohan",576,231,Realm.Rohan,6,1,BuildingStyle.Timber,PlaceSize.City),
             new Site("Pelargir","Gondor",691,108,Realm.Gondor,6,1,BuildingStyle.Harbour,PlaceSize.City),
             new Site("Minas Tirith","Gondor",738,175,Realm.Gondor,8,4,BuildingStyle.Stone,PlaceSize.City),
             new Site("Osgiliath","Anduin crossing",774,181,Realm.Gondor,3,1,BuildingStyle.Ruin,PlaceSize.City),
             new Site("Black Gate","Udûn",851,274,Realm.Mordor,2,3,BuildingStyle.Mordor,PlaceSize.Fort),
-            new Site("Minas Morgul","Ithilien",816,165,Realm.Mordor,2,3,BuildingStyle.Mordor,PlaceSize.Fort),
+            new Site("Minas Morgul","Ithilien",816,165,Realm.Morgul,4,3,BuildingStyle.Mordor,PlaceSize.Fort),
             new Site("Barad-dûr","Gorgoroth",944,210,Realm.Mordor,5,4,BuildingStyle.Mordor,PlaceSize.Fort),
             new Site("Núrnen","Nurn",982,120,Realm.Mordor,6,1),
-            new Site("Dol Amroth","Belfalas",599,91,Realm.Gondor,5,2,BuildingStyle.Harbour,PlaceSize.City),
+            new Site("Dol Amroth","Belfalas",599,91,Realm.DolAmroth,5,2,BuildingStyle.Harbour,PlaceSize.City),
             new Site("Tharbad","Enedwaith",395,335,Realm.Wild,2,0,BuildingStyle.Ruin)
+        };
+
+        // Camps, watches and mining outposts are scenario locations within the playable map.
+        static readonly Site[] CampaignSites={
+            new Site("Beorn’s House","Vales of Anduin",639,556,Realm.Beornings,4,1,BuildingStyle.Timber),
+            new Site("Woodmen’s Hall","Western Mirkwood",694,481,Realm.Woodmen,4,0,BuildingStyle.Timber),
+            new Site("Rangers’ Camp","North Downs",350,576,Realm.Dunedain,3,0,BuildingStyle.Timber),
+            new Site("Firebeard Hold","Blue Mountains",228,551,Realm.Firebeards,4,1,BuildingStyle.Dwarven),
+            new Site("Broadbeam Hold","Blue Mountains",212,607,Realm.Broadbeams,4,1,BuildingStyle.Dwarven),
+            new Site("Ironfist Outpost","Eastern marches",1156,652,Realm.Ironfists,4,1,BuildingStyle.Dwarven),
+            new Site("Stiffbeard Outpost","Eastern marches",1166,596,Realm.Stiffbeards,4,1,BuildingStyle.Dwarven),
+            new Site("Blacklock Outpost","Eastern marches",1165,480,Realm.Blacklocks,4,1,BuildingStyle.Dwarven),
+            new Site("Stonefoot Outpost","Eastern marches",1153,426,Realm.Stonefoots,4,1,BuildingStyle.Dwarven),
+            new Site("Northern Mine","Eastern marches",1134,657,Realm.Wild,2,0,BuildingStyle.Dwarven),
+            new Site("Highland Mine","Eastern marches",1143,602,Realm.Wild,2,0,BuildingStyle.Dwarven),
+            new Site("East Ridge Mine","Eastern marches",1143,472,Realm.Wild,2,0,BuildingStyle.Dwarven),
+            new Site("Southern Mine","Eastern marches",1129,419,Realm.Wild,2,0,BuildingStyle.Dwarven),
+            new Site("Derndingle","Fangorn",542,315,Realm.Fangorn,4,0,BuildingStyle.Elven,PlaceSize.Hamlet),
+            new Site("Drúadan Forest","Anórien",709,192,Realm.Druedain,3,0,BuildingStyle.Timber,PlaceSize.Hamlet),
+            new Site("Forochel Camp","Forochel",236,708,Realm.Lossoth,3,0,BuildingStyle.Timber,PlaceSize.Village),
+            new Site("Mount Gundabad","Northern Misty Mountains",533,709,Realm.Gundabad,4,2,BuildingStyle.Mordor,PlaceSize.Fort),
+            new Site("Dunland Stockade","Dunland",462,273,Realm.Dunland,4,2,BuildingStyle.Timber,PlaceSize.Fort),
+            new Site("Eastern Muster","Rhûn",1065,577,Realm.Rhun,5,2,BuildingStyle.Timber,PlaceSize.Town),
+            new Site("East Road Muster","Rhûn",932,580,Realm.Rhun,3,1,BuildingStyle.Timber,PlaceSize.Village),
+            new Site("Near Harad Camp","Near Harad",936,39,Realm.NearHarad,4,1,BuildingStyle.Timber),
+            new Site("Far Harad Camp","Southern frontier",1004,13,Realm.FarHarad,4,1,BuildingStyle.Timber),
+            new Site("Khand Camp","Khand",1110,42,Realm.Khand,4,1,BuildingStyle.Timber),
+            new Site("South Ithilien Watch","South Ithilien",813,91,Realm.Ithilien,3,1,BuildingStyle.Stone),
+            new Site("Southern Road Watch","Southern frontier",977,23,Realm.Wild,3,1,BuildingStyle.Stone),
+            new Site("Eastern March Watch","Eastern marches",1080,52,Realm.Wild,3,1,BuildingStyle.Stone),
+            new Site("Running River Landing","Long Lake",908,538,Realm.Wild,3,1,BuildingStyle.Harbour),
+            new Site("East Bight Outpost","Eastern Mirkwood",797,434,Realm.DolGuldur,3,1,BuildingStyle.Mordor),
+            new Site("Western Road Watch","Ered Luin",211,508,Realm.Wild,2,0,BuildingStyle.Ruin),
+            new Site("Shire Road Camp","Eriador",253,513,Realm.Wild,2,0,BuildingStyle.Timber,PlaceSize.Hamlet),
+            new Site("Old Forest Watch","Old Forest",316,466,Realm.Wild,2,0,BuildingStyle.Timber,PlaceSize.Hamlet),
+            new Site("Southfarthing Road Camp","Southfarthing",265,429,Realm.Wild,2,0,BuildingStyle.Timber,PlaceSize.Hamlet),
+            new Site("Forest Road Camp","Anórien",725,216,Realm.Wild,2,0,BuildingStyle.Timber,PlaceSize.Hamlet),
+            new Site("Icebay Watch","Forochel",261,734,Realm.Wild,2,0,BuildingStyle.Timber,PlaceSize.Hamlet)
         };
 
         static readonly MapPoint[] Misty={P(525,716),P(511,640),P(508,563),P(522,493),P(534,425),P(514,355),P(493,319)};
@@ -95,24 +132,49 @@ namespace MiddleEarth {
         static Site[] BuildSites(){
             var sites=new List<Site>(CentralSites);
             foreach(Place place in Places.LateThirdAge){
-                var anchor=new MapPoint(place.East,place.North);
-                if(!Passable(anchor,Sample(anchor))){
-                    for(int step=1;step<=5&&!Passable(anchor,Sample(anchor));step++){
-                        for(int direction=0;direction<12;direction++){
-                            double angle=direction*Math.PI/6;
-                            var candidate=P(place.East+Math.Cos(angle)*step*1.5,place.North+Math.Sin(angle)*step*1.5);
-                            if(!Passable(candidate,Sample(candidate)))continue;
-                            anchor=candidate;
-                            break;
-                        }
-                    }
-                }
-                Realm realm=(Realm)Enum.Parse(typeof(Realm),place.Allegiance);
+                Realm realm=PlaceRealm(place);
                 int stores=place.Size==PlaceSize.City?5:place.Size==PlaceSize.Town?3:2;
                 int fort=place.Size==PlaceSize.Fort?3:place.Size==PlaceSize.City?2:0;
-                sites.Add(new Site(place.Name,place.Region,anchor.East,anchor.North,realm,stores,fort,place.Style,place.Size));
+                sites.Add(PlaceOnLand(new Site(place.Name,place.Region,place.East,place.North,realm,
+                    stores,fort,place.Style,place.Size)));
             }
+            foreach(Site site in CampaignSites)sites.Add(PlaceOnLand(site));
             return sites.ToArray();
+        }
+
+        static Realm PlaceRealm(Place place){
+            switch(place.Region){
+                case "The Shire":
+                    if(place.East>=297)return Realm.Buckland;
+                    if(place.Name=="Tuckborough"||place.Name=="Tookbank"||place.Name=="Great Smials"||
+                        place.Name=="Whitwell"||place.Name=="Pincup")return Realm.Tookland;
+                    return Realm.Shire;
+                case "Bree-land":return Realm.Bree;
+                case "Lindon":return Realm.Lindon;
+                case "Long Lake":return Realm.LakeTown;
+                case "Iron Hills":return Realm.IronHills;
+                case "Belfalas":return Realm.DolAmroth;
+                case "Ithilien":return Realm.Ithilien;
+                case "Westfold":return Realm.Westfold;
+                case "High Pass":return Realm.GoblinTown;
+                case "Havens of Umbar":return Realm.Umbar;
+                default:return Enum.TryParse(place.Allegiance,out Realm realm)?realm:Realm.Wild;
+            }
+        }
+
+        static Site PlaceOnLand(Site site){
+            var anchor=P(site.East,site.North);
+            if(Contains(anchor)&&Passable(anchor,Sample(anchor)))return site;
+            for(int step=1;step<=8;step++){
+                for(int direction=0;direction<12;direction++){
+                    double angle=direction*Math.PI/6;
+                    var candidate=P(site.East+Math.Cos(angle)*step*1.5,site.North+Math.Sin(angle)*step*1.5);
+                    if(!Contains(candidate)||!Passable(candidate,Sample(candidate)))continue;
+                    return new Site(site.Name,site.Region,candidate.East,candidate.North,site.Allegiance,
+                        site.Stores,site.Fort,site.Style,site.Size);
+                }
+            }
+            throw new InvalidOperationException("No passable land near "+site.Name+".");
         }
 
         static MapPoint P(double east,double north){return new MapPoint(east,north);}
