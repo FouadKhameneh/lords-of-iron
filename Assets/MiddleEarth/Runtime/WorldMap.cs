@@ -44,6 +44,35 @@ namespace MiddleEarth {
     }
 
     public static class WorldMap {
+        sealed class MapLine {
+            readonly MapPoint[] points;
+            readonly double minEast,maxEast,minNorth,maxNorth;
+
+            public MapLine(params MapPoint[] points){
+                this.points=points;
+                minEast=maxEast=points[0].East;
+                minNorth=maxNorth=points[0].North;
+                foreach(MapPoint p in points){
+                    minEast=Math.Min(minEast,p.East);maxEast=Math.Max(maxEast,p.East);
+                    minNorth=Math.Min(minNorth,p.North);maxNorth=Math.Max(maxNorth,p.North);
+                }
+            }
+
+            public double DistanceWithin(double x,double z,double radius){
+                if(x<minEast-radius||x>maxEast+radius||z<minNorth-radius||z>maxNorth+radius)return radius;
+                double nearest=radius*radius;
+                for(int i=1;i<points.Length;i++){
+                    MapPoint a=points[i-1],b=points[i];
+                    double east=b.East-a.East,north=b.North-a.North;
+                    double offsetX=x-a.East,offsetZ=z-a.North;
+                    double t=Clamp((offsetX*east+offsetZ*north)/(east*east+north*north),0,1);
+                    double dx=offsetX-east*t,dz=offsetZ-north*t;
+                    nearest=Math.Min(nearest,dx*dx+dz*dz);
+                }
+                return Math.Sqrt(nearest);
+            }
+        }
+
         public const int Width=1200, Depth=800;
         public const double MetresPerMapUnit=2500;
         public const double HeightScale=1/MetresPerMapUnit;
@@ -65,7 +94,7 @@ namespace MiddleEarth {
             new Site("Edoras","Rohan",576,231,Realm.Rohan,6,1,BuildingStyle.Timber,PlaceSize.City),
             new Site("Pelargir","Gondor",691,108,Realm.Gondor,6,1,BuildingStyle.Harbour,PlaceSize.City),
             new Site("Minas Tirith","Gondor",738,175,Realm.Gondor,8,4,BuildingStyle.Stone,PlaceSize.City),
-            new Site("Osgiliath","Anduin crossing",774,181,Realm.Gondor,3,1,BuildingStyle.Ruin,PlaceSize.City),
+            new Site("Osgiliath","Anduin crossing",773.91,181,Realm.Gondor,3,1,BuildingStyle.Ruin,PlaceSize.City),
             new Site("Black Gate","Udûn",851,274,Realm.Mordor,2,3,BuildingStyle.Mordor,PlaceSize.Fort),
             new Site("Minas Morgul","Ithilien",816,165,Realm.Morgul,4,3,BuildingStyle.Mordor,PlaceSize.Fort),
             new Site("Barad-dûr","Gorgoroth",944,210,Realm.Mordor,5,4,BuildingStyle.Mordor,PlaceSize.Fort),
@@ -112,22 +141,29 @@ namespace MiddleEarth {
             new Site("Icebay Watch","Forochel",261,734,Realm.Wild,2,0,BuildingStyle.Timber,PlaceSize.Hamlet)
         };
 
-        static readonly MapPoint[] Misty={P(525,716),P(511,640),P(508,563),P(522,493),P(534,425),P(514,355),P(493,319)};
-        static readonly MapPoint[] Blue={P(173,698),P(192,643),P(194,574),P(207,517)};
-        static readonly MapPoint[] White={P(475,222),P(528,207),P(583,179),P(642,184),P(708,165)};
-        static readonly MapPoint[] Shadow={P(848,270),P(829,228),P(828,190),P(816,145),P(842,103),P(921,88),P(1039,91)};
-        static readonly MapPoint[] Ash={P(865,281),P(916,282),P(979,280),P(1061,269)};
-        static readonly MapPoint[] Grey={P(577,692),P(640,717),P(707,693),P(793,696),P(846,677)};
-        static readonly MapPoint[] Anduin={P(600,727),P(615,661),P(604,598),P(621,549),P(617,492),P(638,440),P(629,393),
-            P(651,344),P(674,311),P(718,271),P(737,231),P(774,181),P(751,147),P(691,108),P(705,79),P(666,48),P(645,34)};
-        static readonly MapPoint[] Greyflood={P(517,438),P(491,413),P(460,390),P(426,368),P(395,335),P(360,296),P(305,268),P(252,230)};
-        static readonly MapPoint[] Running={P(880,597),P(887,542),P(916,494),P(951,443),P(972,377),P(1030,337),P(1087,360)};
+        static readonly MapLine Misty=new MapLine(P(525,716),P(511,640),P(508,563),P(522,493),P(534,425),P(514,355),P(493,319));
+        static readonly MapLine Blue=new MapLine(P(173,698),P(192,643),P(194,574),P(207,517));
+        static readonly MapLine White=new MapLine(P(475,222),P(528,207),P(583,179),P(642,184),P(708,165));
+        static readonly MapLine Shadow=new MapLine(P(848,270),P(829,228),P(828,190),P(816,145),P(842,103),P(921,88),P(1039,91));
+        static readonly MapLine Ash=new MapLine(P(865,281),P(916,282),P(979,280),P(1061,269));
+        static readonly MapLine Grey=new MapLine(P(577,692),P(640,717),P(707,693),P(793,696),P(846,677));
+        static readonly MapLine Anduin=new MapLine(P(600,727),P(615,661),P(604,598),P(621,549),P(617,492),P(638,440),P(629,393),
+            P(651,344),P(674,311),P(718,271),P(737,231),P(774,181),P(751,147),P(691,108),P(705,79),P(666,48),P(645,34));
+        static readonly MapLine Greyflood=new MapLine(P(517,438),P(491,413),P(460,390),P(426,368),P(395,335),P(360,296),P(305,268),P(252,230));
+        static readonly MapLine Running=new MapLine(P(880,597),P(887,542),P(916,494),P(951,443),P(972,377),P(1030,337),P(1087,360));
         static readonly MapPoint[] Crossings={P(774,181),P(691,108),P(629,393),P(621,549),P(395,335),P(916,494)};
-        static readonly MapPoint[] GateCut={P(807,316),P(831,291),P(851,274),P(871,255),P(896,239)};
-        static readonly MapPoint[] MorgulVale={P(777,170),P(817,165),P(836,159),P(869,174)};
-        static readonly MapPoint[] HighPass={P(466,514),P(485,527),P(510,538),P(542,533),P(561,530)};
-        static readonly MapPoint[] Dimrill={P(506,419),P(536,407),P(561,396),P(584,390)};
+        static readonly MapLine GateCut=new MapLine(P(807,316),P(831,291),P(851,274),P(871,255),P(896,239));
+        static readonly MapLine MorgulVale=new MapLine(P(777,170),P(817,165),P(836,159),P(869,174));
+        static readonly MapLine HighPass=new MapLine(P(466,514),P(485,527),P(510,538),P(542,533),P(561,530));
+        static readonly MapLine Dimrill=new MapLine(P(506,419),P(536,407),P(561,396),P(584,390));
         public static readonly Site[] Sites=BuildSites();
+        static readonly int[] AllSites=SiteIndices();
+
+        static int[] SiteIndices(){
+            var indices=new int[Sites.Length];
+            for(int i=0;i<indices.Length;i++)indices[i]=i;
+            return indices;
+        }
 
         static Site[] BuildSites(){
             var sites=new List<Site>(CentralSites);
@@ -184,13 +220,26 @@ namespace MiddleEarth {
         public static bool Passable(MapPoint p,Land ground){
             if(ground.Biome==Biome.Sea)return false;
             if(ground.Biome!=Biome.River)return true;
+            if(NearCrossing(p.East,p.North)&&Math.Abs(p.North-181)<9)return OnBoatBridge(p);
             foreach(MapPoint crossing in Crossings)if(crossing.Distance(p)<12)return true;
             return false;
         }
-        public static int NearestSite(MapPoint p,double range){
+        internal static int[] SitesInSquare(MapPoint centre,double halfWidth){
+            var indices=new List<int>();
+            for(int i=0;i<Sites.Length;i++){
+                Site site=Sites[i];
+                if(Math.Abs(site.East-centre.East)<=halfWidth&&Math.Abs(site.North-centre.North)<=halfWidth)
+                    indices.Add(i);
+            }
+            return indices.ToArray();
+        }
+
+        public static int NearestSite(MapPoint p,double range){return NearestSite(p,range,AllSites);}
+
+        internal static int NearestSite(MapPoint p,double range,int[] candidates){
             int result=-1;
             double nearest=range*range;
-            for(int i=0;i<Sites.Length;i++){
+            foreach(int i in candidates){
                 double east=p.East-Sites[i].East,north=p.North-Sites[i].North;
                 double distance=east*east+north*north;
                 if(distance>=nearest)continue;
@@ -217,31 +266,42 @@ namespace MiddleEarth {
             }
         }
 
-        static double Distance(double x,double z,MapPoint[] line){
-            double best=double.PositiveInfinity;
-            for(int i=1;i<line.Length;i++){
-                MapPoint a=line[i-1],b=line[i];
-                double east=b.East-a.East,north=b.North-a.North;
-                double t=Clamp(((x-a.East)*east+(z-a.North)*north)/(east*east+north*north),0,1);
-                double dx=x-a.East-east*t,dz=z-a.North-north*t;
-                best=Math.Min(best,dx*dx+dz*dz);
-            }
-            return Math.Sqrt(best);
-        }
-
         static double Ellipse(double x,double z,double east,double north,double radiusX,double radiusZ){
             double dx=(x-east)/radiusX,dz=(z-north)/radiusZ;
             return Math.Sqrt(dx*dx+dz*dz);
         }
 
-        static double Ridge(double x,double z,MapPoint[] line,double width){
-            return Smooth(1-Distance(x,z,line)/width);
+        static double Ridge(double x,double z,MapLine line,double width){
+            return Smooth(1-line.DistanceWithin(x,z,width)/width);
         }
 
         static double Landform(double x,double z,double east,double north,double width,double depth){
             if(Math.Abs(x-east)>=width||Math.Abs(z-north)>=depth)return 0;
             return Smooth(1-Ellipse(x,z,east,north,width,depth));
         }
+
+        internal const double BridgeHalfSpan=165,BridgeHalfWidth=6;
+        internal static readonly MapPoint OsgiliathBridge=new MapPoint(774,181);
+        internal static double CrossingRoadNorth(double eastMetres){
+            double approach=Math.Max(0,Math.Abs(eastMetres)-BridgeHalfSpan);
+            return Math.Sin(approach/94)*9;
+        }
+        internal static bool NearCrossing(double x,double z)=>Math.Abs(x-774)<20&&Math.Abs(z-181)<12;
+        internal static double ChannelBank(double x,double z){
+            double north=z-181;
+            double metres=north*MetresPerMapUnit;
+            double local=774+.24*north+(14*Math.Sin(metres/175)-7*Math.Sin(metres/91))*HeightScale;
+            double bend=(north>0?-37.0/50:23.0/34);
+            double broad=north*bend+774;
+            double blend=Smooth((Math.Abs(north)-3)/9);
+            double centre=Mix(local,broad,blend)+blend*(Noise(x/22,z/25,43)-.5)*-7
+                +blend*bend*(Noise(x/26,z/23,21)-.5)*7;
+            double width=Mix((145+7*Math.Sin(metres/210)+3*Math.Sin(metres/88))*HeightScale,3.5*Math.Sqrt(1+bend*bend),blend);
+            return Math.Abs(x-centre)-width;
+        }
+        internal static bool OnBoatBridge(MapPoint point)=>
+            Math.Abs(point.East-774)<=BridgeHalfSpan*HeightScale&&Math.Abs(point.North-181)<=BridgeHalfWidth*HeightScale;
+        internal static MapPoint BridgeEnd(int bank)=>new MapPoint(774+bank*BridgeHalfSpan*HeightScale,181);
 
         public static Land Sample(double x,double z){
             double broad=Noise(x/95,z/95,8),detail=Noise(x/12,z/12,32);
@@ -282,7 +342,10 @@ namespace MiddleEarth {
             if(lake<1.23)elevation=Mix(x<1030?150:82,elevation,Smooth((lake-1)/.23));
             double meanderX=x+(Noise(x/22,z/25,43)-.5)*7;
             double meanderZ=z+(Noise(x/26,z/23,21)-.5)*7;
-            double river=Math.Min(Distance(meanderX,meanderZ,Anduin),Math.Min(Distance(meanderX,meanderZ,Greyflood)*1.4,Distance(meanderX,meanderZ,Running)*1.5));
+            const double riverInfluence=50;
+            double river=Math.Min(Anduin.DistanceWithin(meanderX,meanderZ,riverInfluence),
+                Math.Min(Greyflood.DistanceWithin(meanderX,meanderZ,riverInfluence/1.4)*1.4,
+                    Running.DistanceWithin(meanderX,meanderZ,riverInfluence/1.5)*1.5));
             double valley=(1-Smooth(river/25))*(1-Smooth(ridge/1750));
             elevation=Mix(elevation,(29+z*.19)*Smooth(shore/20),valley*.94);
             // Local elevation around the White City, Edoras and the cone of Mount Doom.
@@ -306,6 +369,12 @@ namespace MiddleEarth {
             else if(mordor&&!(z<162&&lake<2.3))biome=Biome.Ash;
             else if(woods||damp>.67&&ridge>110&&z>265)biome=Biome.Woodland;
             else if(elevation>380)biome=Biome.Hills;
+            if(NearCrossing(x,z)){
+                double bank=ChannelBank(x,z);
+                // Replace the broad river symbol with a single reach. Shore samples remain dry.
+                if(biome==Biome.River||bank<=0)biome=bank<=0?Biome.River:Biome.Plains;
+                riverWater=bank<=0?1:0;
+            }
             return new Land{Altitude=elevation,Moisture=damp,Relief=ridge,Water=riverWater,Biome=biome};
         }
 

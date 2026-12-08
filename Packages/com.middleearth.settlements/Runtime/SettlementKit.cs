@@ -5,8 +5,18 @@ using UnityEngine.Rendering;
 
 namespace MiddleEarth.Settlements {
     public static class SettlementKit {
-        public static Mesh Build(string name,BuildingStyle style,PlaceSize size,int seed,Func<float,float,float> ground){
-            var kit=new Builder();
+        public readonly struct Part {
+            public readonly int Start,Count;
+            public readonly Bounds Bounds;
+            internal Part(int start,int count,Bounds bounds){Start=start;Count=count;Bounds=bounds;}
+        }
+
+        public static Mesh Build(string name,BuildingStyle style,PlaceSize size,int seed,Func<float,float,float> ground)
+            =>Build(name,style,size,seed,ground,null);
+
+        public static Mesh Build(string name,BuildingStyle style,PlaceSize size,int seed,Func<float,float,float> ground,
+                                 List<Part> parts){
+            var kit=new Builder(parts);
             var random=new System.Random(seed);
             int count=size==PlaceSize.City?75:size==PlaceSize.Town?32:size==PlaceSize.Hamlet?5:14;
             float radius=Radius(size);
@@ -41,6 +51,7 @@ namespace MiddleEarth.Settlements {
                     var at=new Vector3(x,ground(x,z),z);
                     House(kit,at,width,depth,height,wall*Next(random,.81f,1.08f),roof*Next(random,.8f,1.10f),ground);
                 }
+                kit.EndPart();
             }
             if(style==BuildingStyle.Harbour){
                 for(int i=0;i<4;i++){
@@ -55,6 +66,7 @@ namespace MiddleEarth.Settlements {
                                 new Vector3(.8f,top-foot,.8f),wood*.8f);
                         }
                     }
+                    kit.EndPart();
                 }
             }
             return kit.ToMesh(name);
@@ -147,6 +159,7 @@ namespace MiddleEarth.Settlements {
             kit.GroundedBox(basePoint+Vector3.up*(height*.47f-1),new Vector3(width,height+2,width),wall,ground);
             kit.Roof(basePoint+Vector3.up*(height*.96f),width+1,width+1,width*.65f,roof);
             kit.Box(basePoint+new Vector3(0,3,-width*.5f-.05f),new Vector3(width*.16f,4,.24f),wall*.38f);
+            kit.EndPart();
         }
 
         static void Wall(Builder kit,float radius,float height,int sides,Func<float,float,float> ground,Color stone){
@@ -163,6 +176,7 @@ namespace MiddleEarth.Settlements {
                     first.y=ground(first.x,first.z)+height*.52f;
                     kit.GroundedBox(first,new Vector3(5,height+3,5),stone*1.08f,ground);
                 }
+                kit.EndPart();
             }
         }
 
@@ -170,8 +184,20 @@ namespace MiddleEarth.Settlements {
             readonly List<Vector3> vertices=new List<Vector3>();
             readonly List<int> triangles=new List<int>();
             readonly List<Color32> colors=new List<Color32>();
+            readonly List<Part> parts;
+            int partStart;
             static readonly Color Shadow=new Color(.77f,.78f,.77f);
             static readonly int[] BoxFaces={0,1,2,3,4,7,6,5,0,4,5,1,1,5,6,2,2,6,7,3,3,7,4,0};
+
+            public Builder(List<Part> parts=null){this.parts=parts;}
+
+            public void EndPart(){
+                if(parts==null||vertices.Count==partStart)return;
+                var bounds=new Bounds(vertices[partStart],Vector3.zero);
+                for(int i=partStart+1;i<vertices.Count;i++)bounds.Encapsulate(vertices[i]);
+                parts.Add(new Part(partStart,vertices.Count-partStart,bounds));
+                partStart=vertices.Count;
+            }
             public void GroundedBox(Vector3 center,Vector3 size,Color tint,Func<float,float,float> ground,Quaternion? rotation=null){
                 Box(center,size,tint,rotation);
                 Quaternion q=rotation??Quaternion.identity;
@@ -249,7 +275,9 @@ namespace MiddleEarth.Settlements {
                 for(int i=0;i<3;i++){triangles.Add(start+i);colors.Add(tint);}
             }
             public Mesh ToMesh(string name){
+                EndPart();
                 var mesh=new Mesh{name=name+" architecture",indexFormat=IndexFormat.UInt32};
+                if(parts!=null)mesh.MarkDynamic();
                 mesh.SetVertices(vertices);mesh.SetColors(colors);mesh.SetTriangles(triangles,0);
                 mesh.RecalculateNormals();mesh.RecalculateBounds();
                 return mesh;

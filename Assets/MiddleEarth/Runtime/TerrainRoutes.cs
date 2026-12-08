@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace MiddleEarth {
     public sealed class TerrainRoutes {
         const double SampleInterval=.38,MaxGrade=.12;
-        // A march budget includes fatigue as well as distance. Descents still take time.
-        const double ClimbCost=155,DescentCost=113;
+        // Route selection prefers gentler ground. Travel time uses the effort of the march itself.
+        const double RouteClimb=155,RouteDescent=113,MarchClimb=12,MarchDescent=5;
         const int Step=4, Columns=WorldMap.Width/Step+1, Rows=WorldMap.Depth/Step+1, Count=Columns*Rows;
         static readonly int[] East={-1,0,1,-1,1,-1,0,1};
         static readonly int[] North={-1,-1,-1,0,0,1,1,1};
@@ -20,7 +20,9 @@ namespace MiddleEarth {
         static double LegCost(MapPoint a,MapPoint b,bool checkAccess){
             double length=a.Distance(b);
             if(length<.00001)return 0;
-            int samples=(int)Math.Ceiling(length/SampleInterval);
+            bool crossing=WorldMap.NearCrossing((a.East+b.East)*.5,(a.North+b.North)*.5);
+            double interval=checkAccess&&crossing&&length<.5?4*WorldMap.HeightScale:SampleInterval;
+            int samples=(int)Math.Ceiling(length/interval);
             double step=length/samples;
             Land previous=WorldMap.Sample(a);
             double cost=0;
@@ -31,7 +33,8 @@ namespace MiddleEarth {
                 if(checkAccess&&(!WorldMap.Passable(point,ground)||Math.Abs(rise)>step*MaxGrade))
                     return double.PositiveInfinity;
                 double distance=Math.Sqrt(step*step+rise*rise);
-                double effort=rise>=0?rise*ClimbCost:-rise*DescentCost;
+                double effort=rise>=0?rise*(checkAccess?RouteClimb:MarchClimb):
+                    -rise*(checkAccess?RouteDescent:MarchDescent);
                 cost+=(distance+effort)*(Surface(previous)+Surface(ground))*.5;
                 previous=ground;
             }
@@ -49,12 +52,21 @@ namespace MiddleEarth {
             }
         }
 
-        public MapPoint[] Find(MapPoint start,MapPoint destination){
+        public MapPoint[] Find(MapPoint start,MapPoint destination,bool fieldOrder=false){
             if(!WorldMap.Contains(start)||!WorldMap.Contains(destination)||start.Distance(destination)<WorldMap.HeightScale||
                 !WorldMap.Passable(start,WorldMap.Sample(start))||!WorldMap.Passable(destination,WorldMap.Sample(destination)))
                 return Array.Empty<MapPoint>();
             double direct=TravelCost(start,destination);
-            if(direct<=start.Distance(destination)*1.12)return new[]{destination};
+            if(direct<=start.Distance(destination)*1.12||fieldOrder&&start.Distance(destination)<.20&&!double.IsInfinity(direct))
+                return new[]{destination};
+
+            if(WorldMap.NearCrossing(start.East,start.North)&&WorldMap.NearCrossing(destination.East,destination.North)){
+                int bank=start.East<774?-1:1;
+                MapPoint entry=WorldMap.BridgeEnd(bank),exit=WorldMap.BridgeEnd(-bank);
+                if(!double.IsInfinity(TravelCost(start,entry))&&!double.IsInfinity(TravelCost(exit,destination)))
+                    return fieldOrder&&!double.IsInfinity(direct)?new[]{destination}:new[]{entry,exit,destination};
+                if(fieldOrder&&start.Distance(destination)<.5)return Array.Empty<MapPoint>();
+            }
 
             var from=Connections(start,false);
             var to=Connections(destination,true);

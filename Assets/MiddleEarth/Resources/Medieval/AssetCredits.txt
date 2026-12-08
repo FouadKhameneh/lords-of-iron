@@ -1,7 +1,7 @@
 Kenney — Fantasy Town Kit 2.0
 https://kenney.nl/assets/fantasy-town-kit
 Creative Commons CC0 1.0. The original license notice is in Kenney-License.txt.
-Nine original FBX models and the original palette are included. The game scales and places them in its settlements.
+Nine original FBX models and the original palette are included. The game scales and places them in settlements and batches tree and rock geometry for the surrounding terrain.
 
 Rob Tuytel / Poly Haven — Cobblestone Floor 001
 https://polyhaven.com/a/cobblestone_floor_001

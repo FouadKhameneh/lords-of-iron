@@ -27,18 +27,23 @@ namespace MiddleEarth {
 
         void BeginCampaign(Realm realm){
             campaign=new Campaign(realm);
+            ResetLogistics();
+            diplomacyOpen=false;envoyRealm=Realm.Wild;realmScroll=Vector2.zero;
             selectedHost=campaign.Hosts[0];
             selectedSite=campaign.Player.Home;
             inspected=focus=focusGoal=WorldMap.Position(selectedSite);
-            zoom=zoomGoal=54;
+            SyncBattalions(selectedHost);
+            CancelFieldGesture();
+            focus=focusGoal=selectedHost.Position;
+            zoom=zoomGoal=.055f;
             yaw=0;
-            manualPitch=null;
+            manualPitch=39;
             followArmy=flying=dragging=dragged=orbitDragging=hasProbe=false;
             clockPaused=false;
-            clockRate=1;
+            clockRate=NormalClockIndex;
             choosingFaction=help=atlasOpen=false;
             search="";
-            status=campaign.Player.Objective;
+            status="Click a brigade or drag across formations to select. Right-click ground to move.";
             atlasScroll=Vector2.zero;
             layer=Layer.Terrain;
             Paint();
@@ -54,7 +59,7 @@ namespace MiddleEarth {
             Panel(bounds);
             float x=bounds.x+20,y=bounds.y+15,w=bounds.width-40;
             GUI.Label(new Rect(x,y,w,36),"CHOOSE YOUR FACTION",factionTitle);
-            GUI.Label(new Rect(x,y+39,w,19),"MIDDLE-EARTH  /  WAR OF THE RING",small);
+            GUI.Label(new Rect(x,y+39,w,19),"LORDS OF IRON  /  WAR OF THE RING",small);
 
             float filterWidth=(w-5*(FactionFilters.Length-1))/FactionFilters.Length;
             for(int i=0;i<FactionFilters.Length;i++){
@@ -82,10 +87,19 @@ namespace MiddleEarth {
             else GUI.Label(detail,"Clear your search or choose a different group.",body);
             float footer=bounds.yMax-42;
             if(campaign!=null&&Button(new Rect(x,footer,109,28),"Back to battle"))choosingFaction=false;
+            if(System.IO.File.Exists(ReadableSavePath)&&Button(new Rect(x+117,footer,143,28),"Load saved campaign"))LoadCampaign();
             if(!matching)return;
             float actionWidth=Mathf.Min(188,w*.48f);
             if(Button(new Rect(x+w-actionWidth,footer,actionWidth,28),
-                campaign==null?"Start campaign":"Start new campaign",true))BeginCampaign(menuFaction);
+                campaign==null?"Start campaign":"Start new campaign",true)){
+                BeginCampaign(menuFaction);
+                campaign.SeedOpeningSupplies();
+                foreach(SupplyConvoy convoy in campaign.Convoys)
+                    if(convoy.Realm==campaign.Player.Id){
+                        status="A convoy is leaving your capital. Open Supply [L] to assign an escort.";
+                        break;
+                    }
+            }
         }
 
         bool MatchesFaction(Faction faction){

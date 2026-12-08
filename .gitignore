@@ -17,10 +17,13 @@
 # Unpacked Windows player in this workspace
 /D3D12/
 /MiddleEarth_Data/
+/LordsOfIron_Data/
 /MonoBleedingEdge/
 /MiddleEarth.exe
+/LordsOfIron.exe
 /UnityCrashHandler64.exe
 /UnityPlayer.dll
 /AssetCredits.txt
 /Kenney-License.txt
 /MiddleEarth*.zip
+/LordsOfIron*.zip
