@@ -158,7 +158,7 @@ namespace MiddleEarth {
             if(zoom<CounterZoom)contactRects.Clear();
             foreach(SupplyConvoy convoy in campaign.Convoys){
                 if(!convoy.Active||!Project(convoy.Travel.Position,Mathf.Clamp(zoom*.004f,2.4f*Metre,.30f),out var at))continue;
-                Rect tag=PlaceCounter(at+new Vector2(0,-16),true);
+                Rect tag=PlaceCounter(at+new Vector2(0,-16));
                 if(tag.width<=0)continue;
                 Color tint=convoy==selectedConvoy?Gold:StandingTint(convoy.Realm);
                 if(Event.current.type==EventType.Repaint)

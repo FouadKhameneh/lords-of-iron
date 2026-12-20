@@ -55,6 +55,22 @@ namespace MiddleEarth {
                 }
                 sectors[index]=tile;
             });
+            foreach(int site in CitadelLandscape.Landmarks)ShapeValley(WorldMap.Position(site));
+        }
+
+        void ShapeValley(MapPoint centre){
+            float floor=BaseHeight(centre);
+            foreach(Sector sector in sectors){
+                if(centre.East<sector.X-6||centre.East>sector.X+sector.Width+6||
+                    centre.North<sector.Z-6||centre.North>sector.Z+SectorWidth+6)continue;
+                for(int z=0;z<=sector.StepCount;z++)for(int x=0;x<sector.Columns;x++){
+                    double dx=sector.X+x*sector.Step-centre.East,dz=sector.Z+z*sector.Step-centre.North;
+                    float distance=(float)Math.Max(Math.Abs(dx),Math.Abs(dz));
+                    if(distance>=6)continue;
+                    int i=z*sector.Columns+x;
+                    sector.Vertices[i]=Mathf.SmoothStep(floor,sector.Vertices[i],Mathf.InverseLerp(2.15f,6,distance));
+                }
+            }
         }
 
         // Preserve the lowlands at their map elevation and give the ranges a permanent profile.
@@ -70,7 +86,9 @@ namespace MiddleEarth {
             return CoarseStep;
         }
 
-        public float Height(MapPoint p){
+        public float Height(MapPoint p)=>BaseHeight(p)+CitadelLandscape.Floor(p)*(float)WorldMap.HeightScale;
+
+        public float BaseHeight(MapPoint p){
             Sector tile=SectorAt(p.East,p.North);
             double x=Math.Max(0,Math.Min(tile.Width,p.East-tile.X))/tile.Step;
             double z=Math.Max(0,Math.Min(SectorWidth,p.North-tile.Z))/tile.Step;
@@ -117,8 +135,20 @@ namespace MiddleEarth {
             double start=0,end=range;
             if(!Clip(x,dx,WorldMap.Width,ref start,ref end)||!Clip(z,dz,WorldMap.Depth,ref start,ref end))return false;
             MapPoint At(double t)=>new MapPoint(x+dx*t,z+dz*t);
-            double Gap(double t)=>ray.origin.y+ray.direction.y*t-Height(At(t));
+            double Gap(double t)=>ray.origin.y+ray.direction.y*t-BaseHeight(At(t));
+            double terraceHit=double.PositiveInfinity;
+            if(ray.direction.y<0){
+                float baseY=BaseHeight(WorldMap.Position(WorldMap.MinasTirith));
+                for(int level=CitadelLandscape.RingCount-1;level>=0;level--){
+                    double floor=baseY+CitadelLandscape.TerraceHeight(level)*WorldMap.HeightScale;
+                    double t=(floor-ray.origin.y)/ray.direction.y;
+                    if(t<start||t>end||CitadelLandscape.Floor(At(t))!=CitadelLandscape.TerraceHeight(level))continue;
+                    terraceHit=t;
+                    break;
+                }
+            }
             bool Cross(double a,double b,out MapPoint p){
+                if(terraceHit>=a&&terraceHit<=b){p=At(terraceHit);return true;}
                 double from=Gap(a),to=Gap(b);
                 if(from>=-1e-7&&to<=1e-7){
                     double amount=Math.Abs(from-to)<1e-12?0:Math.Max(0,Math.Min(1,from/(from-to)));

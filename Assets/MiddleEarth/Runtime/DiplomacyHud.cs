@@ -127,14 +127,15 @@ namespace MiddleEarth {
             contacts.Add(new ArmyContact{Army=army,Brigade=brigade,Anchor=anchor,Strength=strength});
         }
 
-        bool BlockedCounter(Rect rect){
+        bool CoveredByMapHud(Rect rect){
             return logisticsOpen&&rect.Overlaps(LogisticsRect())||rect.Overlaps(toolbarRect)||rect.Overlaps(armyRect)||rect.Overlaps(battalionRect)||
                 (diplomacyOpen?rect.Overlaps(EmbassyRect()):!atlasOpen&&rect.Overlaps(detailRect))||
                 atlasOpen&&rect.Overlaps(atlasRect)||showCompanies&&rect.Overlaps(ArmySheetRect())||
-                ShowLegend&&rect.Overlaps(LegendRect());
+                ShowLegend&&rect.Overlaps(LegendRect())||ShowRelief&&rect.Overlaps(ReliefRect())||
+                help&&rect.Overlaps(HelpRect());
         }
 
-        Rect PlaceCounter(Vector2 anchor,bool avoidLabels=false){
+        Rect PlaceCounter(Vector2 anchor){
             const int w=45,h=20;
             // Keep co-located armies independently clickable, with a leader line back to each map position.
             for(int ring=0;ring<=10;ring++){
@@ -142,7 +143,7 @@ namespace MiddleEarth {
                     if(Mathf.Max(Mathf.Abs(row),Mathf.Abs(col))!=ring)continue;
                     var rect=new Rect(Mathf.Clamp(anchor.x-w*.5f+col*(w+2),3,Screen.width-w-3),
                         Mathf.Clamp(anchor.y-h-4+row*(h+2),3,Screen.height-h-3),w,h);
-                    if(BlockedCounter(rect)||contactRects.Exists(old=>old.Overlaps(rect))||avoidLabels&&occupied.Exists(old=>old.Overlaps(rect)))continue;
+                    if(CoveredByMapHud(rect)||contactRects.Exists(old=>old.Overlaps(rect))||OverlapsMapLabel(rect))continue;
                     return rect;
                 }
             }
@@ -229,17 +230,27 @@ namespace MiddleEarth {
             focus=focusGoal=FirstView;
             RefreshWorld();
             LayoutHud();
+            occupied.Clear();
+            int[] landmarks={WorldMap.MinasTirith,WorldMap.Osgiliath,WorldMap.BlackGate,WorldMap.BaradDur};
+            foreach(int site in landmarks){
+                if(Project(WorldMap.Position(site),.65f,out Vector2 anchor)&&
+                    TryPlaceSettlementLabel(anchor,108,21,3,out Rect box))occupied.Add(box);
+            }
+            bool named=occupied.Count==landmarks.Length;
             BuildContacts();
             int own=0,enemy=0,total=0;
             for(int i=0;i<contacts.Count;i++){
                 if(contactRects[i].width<=0){good=false;continue;}
+                if(OverlapsMapLabel(contactRects[i]))good=false;
                 for(int j=0;j<i;j++)if(contactRects[i].Overlaps(contactRects[j]))good=false;
                 Standing relation=FromPlayer(contacts[i].Army.Realm);
                 if(relation==Standing.Own)own++;
                 if(relation==Standing.AtWar)enemy++;
                 total+=contacts[i].Strength;
             }
-            good&=own>=2&&enemy>0&&total>0;
+            good&=named&&own>=2&&enemy>0&&total>0;
+            Debug.Log($"LORDS_OF_IRON_SKY_LABELS: {occupied.Count}/{landmarks.Length} landmark positions reserved at maximum zoom");
+            occupied.Clear();
             zoom=zoomGoal=previous;
             focus=focusGoal=home;
             RefreshWorld();

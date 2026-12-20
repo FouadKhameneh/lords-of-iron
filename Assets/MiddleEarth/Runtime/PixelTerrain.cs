@@ -262,7 +262,7 @@ namespace MiddleEarth {
                 int i=z*resolution+x;
                 float u=x/(resolution-1f),v=z/(resolution-1f);
                 double east=(u-.5)*layer.Width,north=(v-.5)*layer.Width;
-                float elevation=Relief.Height(new MapPoint(chunk.Centre.East+east,chunk.Centre.North+north));
+                float elevation=Relief.BaseHeight(new MapPoint(chunk.Centre.East+east,chunk.Centre.North+north));
                 vertices[i]=new Vector3((float)east,elevation,(float)north);
                 uv[i]=new Vector2(u,v);
                 if(x>0&&z>0){
@@ -342,6 +342,7 @@ namespace MiddleEarth {
                     int biome=(int)land.Biome;
                     int nearSite=near&&land.Water<.27?WorldMap.NearestSite(point,.058,sites):-1;
                     Site town=nearSite>=0?WorldMap.Sites[nearSite]:null;
+                    Site gate=WorldMap.Sites[WorldMap.BlackGate];
                     bool paved=town?.Style==MiddleEarth.Settlements.BuildingStyle.Stone;
                     double townRadius=town?.Size==MiddleEarth.Settlements.PlaceSize.City?.036:.021;
                     int variant=(int)(variation&3);
@@ -418,6 +419,14 @@ namespace MiddleEarth {
                         if(quay>0)color=MixInk(color,tiles[AtlasIndex(Flagstone,variant,tx,ty)],quay*.78f);
                         if(roadWeight>0&&surface!=(int)Biome.River)
                             color=MixInk(color,tiles[AtlasIndex(roadSurface,variant,tx,ty)],roadWeight);
+                        if(Math.Abs(wx-gate.East)<.6&&Math.Abs(wz-gate.North)<.6){
+                            float gx=(float)((wx-gate.East)*WorldMap.MetresPerMapUnit);
+                            float gz=(float)((wz-gate.North)*WorldMap.MetresPerMapUnit)-85;
+                            float distance=Mathf.Sqrt(gx*gx+gz*gz)+(grain-.5f)*215;
+                            float ash=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(405,1270,distance));
+                            Color32 scree=MixInk(tiles[AtlasIndex(Dirt,variant,tx,ty)],new Color32(49,43,46,255),.73f);
+                            color=MixInk(color,scree,ash);
+                        }
                         float natural=(grain-.5f)*(vegetation?.18f:.055f);
                         if(surface==(int)Biome.River||surface==(int)Biome.Sea){
                             // The long current bands stay in world space as the pixel scale changes.

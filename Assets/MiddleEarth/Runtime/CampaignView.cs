@@ -50,9 +50,14 @@ namespace MiddleEarth {
         string status="",search="";
         Vector2 atlasScroll;
         Rect atlasRect,armyRect,toolbarRect,detailRect;
-        GUIStyle title,section,body,small,center,flat,active,placeLabel;
+        GUIStyle title,section,body,small,center,flat,active,placeLabel,strategicPlaceLabel;
         Texture2D panel,chip,selected,hover,edge;
         readonly List<Rect> occupied=new List<Rect>();
+        readonly List<(int site,Vector2 anchor,Rect box,float opacity)> settlementLabels=new();
+        const float StrategicLabelZoom=65;
+        static readonly Vector2Int[] LabelDirections={
+            new(1,0),new(-1,0),new(0,1),new(0,-1),new(1,1),new(-1,1),new(1,-1),new(-1,-1)
+        };
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Enter(){
@@ -331,6 +336,7 @@ namespace MiddleEarth {
             if(logisticsOpen&&campaign.SupplyDepot(site))supplyDepot=site;
         }
         void FlyTo(MapPoint point,float distance,bool follow=false){
+            close.Interior=-1;
             focusGoal=point;
             zoomGoal=distance;
             flying=true;
@@ -558,6 +564,7 @@ namespace MiddleEarth {
             good&=Campaign.CheckBattleFormations();
             good&=Campaign.CheckCaptainOrders();
             good&=Campaign.CheckSupplyConvoys();
+            good&=Campaign.CheckOsgiliathRelief();
             good&=CheckContinuousClock();
             good&=CheckSlowClock();
             good&=CheckFieldPace();
@@ -1056,6 +1063,7 @@ namespace MiddleEarth {
             DrawMapLabels();
             DrawFallbackFlag();
             DrawToolbar();
+            if(ShowRelief)DrawRelief();
             DrawCaptainOrders();
             DrawBattalionStrip();
             DrawArmy();
@@ -1080,16 +1088,21 @@ namespace MiddleEarth {
                 new Rect(armyRect.x,armyRect.y-cardHeight,deckWidth,cardHeight):default;
             atlasRect=new Rect(16,91,Mathf.Min(364,w-32),Mathf.Max(140,h-213));
             detailRect=new Rect(16,98,Mathf.Min(264,Mathf.Max(190,w*.26f)),pickedBattalions.Count>0?(battalionRect.width>0?110:141):88);
+            if(pickedBattalions.Count==0&&CitadelLandscape.IsLandmark(selectedSite))detailRect.height=120;
         }
         bool OverHud(Vector2 point){
             return (logisticsOpen&&LogisticsRect().Contains(point))||(ShowCaptainOrders&&CaptainOrdersRect().Contains(point))||(diplomacyOpen&&EmbassyRect().Contains(point))||(ShowLegend&&LegendRect().Contains(point))||(showCompanies&&ArmySheetRect().Contains(point))||toolbarRect.Contains(point)||armyRect.Contains(point)||battalionRect.Contains(point)||(atlasOpen&&atlasRect.Contains(point))||
-                (!atlasOpen&&detailRect.Contains(point))||(help&&HelpRect().Contains(point));
+                (!atlasOpen&&detailRect.Contains(point))||(help&&HelpRect().Contains(point))||
+                (ShowRelief&&ReliefRect().Contains(point));
         }
 
         void DrawMapLabels(){
             occupied.Clear();
+            settlementLabels.Clear();
             if(showCompanies&&Event.current.type==EventType.MouseDown&&!OverHud(Event.current.mousePosition))showCompanies=false;
             if(HandleFieldGesture(Event.current,Event.current.type))return;
+            bool strategic=zoom>=StrategicLabelZoom;
+            if(strategic)LayoutSettlementLabels(0,2);
             if(zoom>=CounterZoom&&!help)DrawStrategicContacts();
             else DrawFieldBattalions();
             DrawConvoyCounters();
@@ -1097,21 +1110,8 @@ namespace MiddleEarth {
             Event ev=Event.current;
             if(!atlasOpen&&!help&&ev.type==EventType.MouseDown&&ev.button==0&&!OverHud(ev.mousePosition)&&PickBrigadeOnField(ev.mousePosition))
                 ev.Use();
-            float nearOpacity=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.05f,.11f,zoom));
-            if(labels&&nearOpacity>0){
-                float smallPlaceOpacity=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(110,180,zoom));
-                for(int order=0;order<3;order++){
-                    for(int i=0;i<WorldMap.Sites.Length;i++){
-                        Site place=WorldMap.Sites[i];
-                        int priority=i==selectedSite?0:i<23||place.Size==PlaceSize.City||place.Size==PlaceSize.Fort?1:2;
-                        float opacity=nearOpacity*(priority==2?smallPlaceOpacity:1);
-                        if(priority!=order||opacity<=.025f)continue;
-                        MapPoint point=WorldMap.Position(i);
-                        if(i!=selectedSite&&point.Distance(focus)>zoom*2.2+.18)continue;
-                        DrawPin(i,point,i==selectedSite,opacity);
-                    }
-                }
-            }
+            LayoutSettlementLabels(strategic?3:0,4);
+            DrawSettlementLabels();
             if(zoom<CounterZoom)foreach(Host host in campaign.Hosts){
                 if(host.Units.RalliedStrength==0)continue;
                 float detail=close.InfantryDetail(host),figures=close.ArmyRepresentation(host);
@@ -1143,23 +1143,81 @@ namespace MiddleEarth {
             at=new Vector2(pixel.x,Screen.height-pixel.y);
             return pixel.z>0&&at.x>8&&at.x<Screen.width-8&&at.y>8&&at.y<Screen.height-8;
         }
-        void DrawPin(int index,MapPoint point,bool focusPin,float opacity){
-            if(!Project(point,Mathf.Clamp(zoom*.0043f,.34f*Metre,.65f),out Vector2 at)||OverHud(at))return;
-            string name=WorldMap.Sites[index].Name;
-            float width=placeLabel.CalcSize(new GUIContent(name)).x;
-            Rect tag=new Rect(at.x+7,at.y-8,width+10,18);
-            foreach(Rect existing in occupied)if(existing.Overlaps(tag)&&(!focusPin||zoom>=CounterZoom))return;
-            Color pin=StandingTint(campaign.Owner(index));
-            pin.a*=opacity;
-            Tinted(new Rect(at.x-2,at.y-2,5,5),pin);
-            GUI.color=new Color(1,1,1,opacity);
-            GUI.DrawTexture(tag,chip);
-            GUI.Label(new Rect(tag.x+4,tag.y,tag.width-6,tag.height),name,placeLabel);
-            GUI.color=Color.white;
-            occupied.Add(tag);
-            if(Clicked(new Rect(at.x-5,at.y-7,width+20,16),0)){
-                Inspect(point,index);
-                Event.current.Use();
+        int SettlementPriority(int index){
+            if(index==selectedSite)return 0;
+            if(index==campaign.Player.Home||index==campaign.Player.Target||index==campaign.Player.SecondTarget||
+                index==WorldMap.Osgiliath&&campaign.Relief==ReliefResult.Active)return 1;
+            var place=WorldMap.Sites[index];
+            if(index<23||place.Size==PlaceSize.City)return 2;
+            return place.Size==PlaceSize.Fort?3:4;
+        }
+
+        bool OverlapsMapLabel(Rect box){
+            foreach(Rect previous in occupied)if(previous.Overlaps(box))return true;
+            return false;
+        }
+
+        void LayoutSettlementLabels(int first,int last){
+            if(!labels)return;
+            float nearOpacity=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.05f,.11f,zoom));
+            if(nearOpacity<=.025f)return;
+            float minorOpacity=nearOpacity*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(110,180,zoom)));
+            bool strategic=zoom>=StrategicLabelZoom;
+            GUIStyle style=strategic?strategicPlaceLabel:placeLabel;
+            float lift=Mathf.Clamp(zoom*.0043f,.34f*Metre,.65f);
+            for(int priority=first;priority<=last;priority++){
+                float opacity=priority==4?minorOpacity:nearOpacity;
+                if(opacity<=.025f)continue;
+                for(int i=0;i<WorldMap.Sites.Length;i++){
+                    if(SettlementPriority(i)!=priority)continue;
+                    MapPoint point=WorldMap.Position(i);
+                    if(i!=selectedSite&&point.Distance(focus)>zoom*2.2+.18||!Project(point,lift,out Vector2 at))continue;
+                    float width=style.CalcSize(new GUIContent(WorldMap.Sites[i].Name)).x+10;
+                    int rings=strategic&&priority<=2?3:1;
+                    if(!TryPlaceSettlementLabel(at,width,strategic?21:18,rings,out Rect box))continue;
+                    occupied.Add(box);
+                    settlementLabels.Add((i,at,box,opacity));
+                }
+            }
+        }
+
+        bool TryPlaceSettlementLabel(Vector2 at,float width,float height,int rings,out Rect box){
+            for(int ring=0;ring<rings;ring++){
+                float gap=8+ring*15;
+                foreach(Vector2Int direction in LabelDirections){
+                    float x=at.x+(direction.x==0?-width*.5f:direction.x>0?gap:-gap-width);
+                    float y=at.y+(direction.y==0?-height*.5f:direction.y>0?gap:-gap-height);
+                    var candidate=new Rect(x,y,width,height);
+                    if(candidate.xMin<4||candidate.yMin<4||candidate.xMax>Screen.width-4||
+                        candidate.yMax>Screen.height-4||CoveredByMapHud(candidate)||OverlapsMapLabel(candidate))continue;
+                    box=candidate;
+                    return true;
+                }
+            }
+            box=default;
+            return false;
+        }
+
+        void DrawSettlementLabels(){
+            GUIStyle style=zoom>=StrategicLabelZoom?strategicPlaceLabel:placeLabel;
+            foreach(var item in settlementLabels){
+                Rect box=item.box;
+                Vector2 at=item.anchor;
+                Color pin=StandingTint(campaign.Owner(item.site));
+                pin.a*=item.opacity;
+                if(Event.current.type==EventType.Repaint&&!OverHud(at)){
+                    var end=new Vector2(Mathf.Clamp(at.x,box.xMin,box.xMax),Mathf.Clamp(at.y,box.yMin,box.yMax));
+                    DrawHudEdge(at,end,new Color(pin.r,pin.g,pin.b,pin.a*.6f));
+                    Tinted(new Rect(at.x-2,at.y-2,5,5),pin);
+                }
+                GUI.color=new Color(1,1,1,item.opacity);
+                GUI.DrawTexture(box,item.site==selectedSite?selected:chip);
+                GUI.Label(new Rect(box.x+4,box.y,box.width-6,box.height),WorldMap.Sites[item.site].Name,style);
+                GUI.color=Color.white;
+                if(Clicked(box,0)){
+                    Inspect(WorldMap.Position(item.site),item.site);
+                    Event.current.Use();
+                }
             }
         }
 
@@ -1189,6 +1247,7 @@ namespace MiddleEarth {
             if(!diplomacyOpen&&!atlasOpen&&detailRect.width>=172){
                 if(pickedBattalions.Count>0&&campaign.Controls(selectedHost)){DrawSelectionInspector(detailRect);return;}
                 Panel(detailRect);
+                DrawCitadelControls();
                 Site site=selectedSite<0?null:WorldMap.Sites[selectedSite];
                 Land ground=WorldMap.Sample(inspected);
                 Conditions weather=WorldMap.Weather(inspected.East,inspected.North,campaign.Day);
@@ -1278,7 +1337,8 @@ namespace MiddleEarth {
                 if(GUILayout.Button(site.Name+"  ·  "+site.Region,i==selectedSite?active:flat,GUILayout.Height(26))){
                     MapPoint p=WorldMap.Position(i);
                     Inspect(p,i);
-                    FlyTo(p,site.Size==PlaceSize.City?.55f:.28f);
+                    if(CitadelLandscape.IsLandmark(i))VisitCitadel(i);
+                    else FlyTo(p,site.Size==PlaceSize.City?.55f:.28f);
                     atlasOpen=false;
                 }
             }
@@ -1332,6 +1392,7 @@ namespace MiddleEarth {
             center=new GUIStyle(body){alignment=TextAnchor.MiddleCenter};
             placeLabel=new GUIStyle(small){alignment=TextAnchor.MiddleLeft};
             placeLabel.normal.textColor=Ivory;
+            strategicPlaceLabel=new GUIStyle(placeLabel){fontSize=13,fontStyle=FontStyle.Bold};
             flat=new GUIStyle(GUI.skin.button){fontSize=12,alignment=TextAnchor.MiddleCenter,border=new RectOffset(),padding=new RectOffset(6,6,2,2)};
             flat.normal.background=chip;flat.normal.textColor=Ivory;
             flat.hover.background=hover;flat.hover.textColor=Ivory;

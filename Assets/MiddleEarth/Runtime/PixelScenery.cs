@@ -217,6 +217,7 @@ namespace MiddleEarth {
             foreach(int site in unload){towns[site].Dispose();towns.Remove(site);}
             if(view.Elevation-relief.Height(view.Eye)>=UnloadTown&&towns.Count==0)return;
             for(int i=0;i<WorldMap.Sites.Length;i++){
+                if(CitadelLandscape.IsLandmark(i))continue;
                 MapPoint point=WorldMap.Position(i);
                 float detail=Fade(view.Distance(point),NearTown,FarTown);
                 if(!towns.TryGetValue(i,out Billboards town)){
@@ -279,7 +280,7 @@ namespace MiddleEarth {
             double step=layer.Metres*Unit,half=layer.Width*.5;
             int firstX=(int)Math.Ceiling((centre.East-half)/step),lastX=(int)Math.Ceiling((centre.East+half)/step);
             int firstZ=(int)Math.Ceiling((centre.North-half)/step),lastZ=(int)Math.Ceiling((centre.North+half)/step);
-            int[] sites=WorldMap.SitesInSquare(centre,half+.054);
+            int[] sites=WorldMap.SitesInSquare(centre,half+.54);
             var cards=new List<Card>();
             for(int z=firstZ;z<lastZ;z++)for(int x=firstX;x<lastX;x++){
                 bool sparse=x%3==0&&z%3==0;
@@ -290,7 +291,8 @@ namespace MiddleEarth {
                 double north=(z+((variation>>12&15)/15.0-.5)*.8)*step;
                 double dx=(east-centre.East)/Unit,dz=(north-centre.North)/Unit;
                 var point=new MapPoint(east,north);
-                if(!WorldMap.Contains(point)||WorldMap.NearestSite(point,ground?.007:.027,sites)>=0)continue;
+                if(!WorldMap.Contains(point)||WorldMap.NearestSite(point,ground?.007:.027,sites)>=0||
+                    CitadelLandscape.ClearOfPlants(point,sites))continue;
                 if(WorldMap.NearCrossing(east,north)){
                     double roadEast=(east-WorldMap.OsgiliathBridge.East)*WorldMap.MetresPerMapUnit;
                     double roadNorth=(north-WorldMap.OsgiliathBridge.North)*WorldMap.MetresPerMapUnit;

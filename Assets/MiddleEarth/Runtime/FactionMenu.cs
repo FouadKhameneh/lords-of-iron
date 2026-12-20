@@ -27,6 +27,7 @@ namespace MiddleEarth {
 
         void BeginCampaign(Realm realm){
             campaign=new Campaign(realm);
+            close.Interior=-1;
             ResetLogistics();
             diplomacyOpen=false;envoyRealm=Realm.Wild;realmScroll=Vector2.zero;
             selectedHost=campaign.Hosts[0];
@@ -94,6 +95,12 @@ namespace MiddleEarth {
                 campaign==null?"Start campaign":"Start new campaign",true)){
                 BeginCampaign(menuFaction);
                 campaign.SeedOpeningSupplies();
+                if(campaign.Relief==ReliefResult.Active){
+                    clockPaused=true;
+                    FlyTo(selectedHost.Position,26);
+                    status="Assign an escort and reinforce the guard before resuming.";
+                    return;
+                }
                 foreach(SupplyConvoy convoy in campaign.Convoys)
                     if(convoy.Realm==campaign.Player.Id){
                         status="A convoy is leaving your capital. Open Supply [L] to assign an escort.";

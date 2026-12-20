@@ -8,7 +8,7 @@ namespace MiddleEarth {
         const int SaveMagic=0x31494F52;
         internal void Save(Stream stream){
             using var w=new BinaryWriter(stream,Encoding.UTF8,true);
-            w.Write(SaveMagic);w.Write(4);w.Write((int)Player.Id);w.Write(Day);w.Write(SecondsOfDay);
+            w.Write(SaveMagic);w.Write(5);w.Write((int)Player.Id);w.Write(Day);w.Write(SecondsOfDay);
             w.Write(Treasury);w.Write(Won);w.Write(Lost);w.Write(OutcomeDay);w.Write(combatClock);
             w.Write(ownership.Length);
             foreach(Realm owner in ownership)w.Write((int)owner);
@@ -53,13 +53,14 @@ namespace MiddleEarth {
                 w.Write(convoy.Joined);w.Write(convoy.Received);w.Write((int)convoy.Result);
                 WritePath(w,convoy.Travel);
             }
+            WriteRelief(w);
         }
 
         internal static Campaign Load(Stream stream){
             using var r=new BinaryReader(stream,Encoding.UTF8,true);
             if(r.ReadInt32()!=SaveMagic)throw new InvalidDataException("Unsupported campaign save.");
             int version=r.ReadInt32();
-            if(version<1||version>4)throw new InvalidDataException("Unsupported campaign save version.");
+            if(version<1||version>5)throw new InvalidDataException("Unsupported campaign save version.");
             var game=new Campaign(ReadEnum<Realm>(r));
             game.Day=Count(r,int.MaxValue);game.SecondsOfDay=Finite(r,SecondsPerDay);game.Treasury=Count(r,int.MaxValue);
             game.Won=r.ReadBoolean();game.Lost=r.ReadBoolean();game.OutcomeDay=r.ReadInt32();
@@ -160,6 +161,7 @@ namespace MiddleEarth {
                     game.convoys.Add(convoy);
                 }
             }
+            if(version>=5)game.ReadRelief(r);
             if(stream.ReadByte()!=-1)throw new InvalidDataException("Extra data in campaign save.");
             return game;
         }

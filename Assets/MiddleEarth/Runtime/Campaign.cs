@@ -259,6 +259,11 @@ namespace MiddleEarth {
                 army.Travel.SetRoute(Array.Empty<MapPoint>());
                 army.RaidSite=-1;
             }
+            foreach(SupplyConvoy convoy in convoys){
+                if(convoy.Raider==null||Hostile(convoy.Raider.Realm,convoy.Realm))continue;
+                convoy.Raider.Travel.SetRoute(Array.Empty<MapPoint>());
+                convoy.Raider=null;
+            }
             string realm=Factions.Get(other).Name;
             Report(action switch{
                 TreatyAction.Peace=>"Peace signed with "+realm+".",
@@ -419,6 +424,7 @@ namespace MiddleEarth {
                     SecondsOfDay+=slice;
                 }
                 CheckOutcome();
+                CheckRelief();
             }
         }
 
@@ -485,6 +491,10 @@ namespace MiddleEarth {
         void PlanRaid(Host host,int day){
             if(AssignedConvoyOrder(host))return;
             host.RaidSite=-1;
+            if(host.Realm==Realm.Mordor&&host.Name==ReliefRival&&Relief==ReliefResult.Active){
+                PlanReliefRaid(host);
+                return;
+            }
             if(!Hostile(host.Realm,Player.Id))return;
             if(Player.Id==Realm.Gondor&&host.Realm==Realm.Mordor){
                 int station=Station(host);
@@ -558,6 +568,7 @@ namespace MiddleEarth {
 
         bool ResolveGround(Force force){
             Host host=force.Army;
+            if(RaidingConvoy(host))return true;
             MapPoint position=force.Position;
             int station=WorldMap.NearestSite(position,force.Brigade==null?StationRange:BrigadeStation);
             if(force.Brigade!=null)return true;

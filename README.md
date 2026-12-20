@@ -2,6 +2,12 @@
 
 A continuous 3D Middle-earth strategy campaign in Unity.
 
+## Exploring the fortresses
+
+Choose Minas Tirith, the Black Gate or a Dwarven settlement in the Atlas to fly to its entrance. Use **Inside halls** to lift the mountain roof and **View gate** to restore it. **View fortress** returns to the walls of Minas Tirith or the Black Gate.
+
+The model dimensions are gameplay estimates in metres. Minas Tirith spans 1,200 m across the outer wall and rises through seven terraces, 43 m apart. The Black Gate spans 960 m between mountain spurs. The halls extend over 600 m into the mountain. The architecture is visual scenery. Armies still use campaign movement and muster outside the gates.
+
 Open this project in **Unity 6000.0.40f1**. Select **Lords of Iron → Open Campaign Scene**, then **Play**. Both the editor and the standalone Windows build open the faction picker. Choose a faction and select **Start campaign**.
 
 The roster has 42 playable starts, including the four principal Elven realms, all seven Dwarf houses, the three Hobbit starts, smaller peoples of the north and forests, and separate Shadow powers. Each faction commands its own army and starts at its own seat with campaign objectives. The map uses scenario outposts for cultures whose homelands lie off-map or whose exact locations are unknown.
@@ -29,9 +35,15 @@ The roster has 42 playable starts, including the four principal Elven realms, al
 
 Gondor must hold Minas Tirith while taking the Black Gate and Barad-dûr. The faction picker and in-game help show the objectives for other starts. Weather and terrain affect marches. Friendly settlements resupply units. Your own settlements also provide reinforcements.
 
-Time starts running as soon as you start a campaign. One campaign day takes 45 seconds at 1×. Armies march, encounter opponents, and capture places throughout the day. Supplies and income update at midnight. The campaign clock pauses while the faction picker is open or the game window loses focus.
+Most campaigns start with time running. Gondor begins paused for its relief operation. One campaign day takes 45 seconds at 1×. Armies march, encounter opponents, and capture places throughout the day. Supplies and income update at midnight. The campaign clock pauses while the faction picker is open or the game window loses focus.
 
 After victory or defeat, the result remains recorded and time continues in free play. You can give orders to your surviving armies.
+
+### Gondor opening
+
+Gondor starts paused with a relief convoy at Minas Tirith. Hold Osgiliath for five days and deliver the convoy to earn eight silver. The **Relief of Osgiliath** panel tracks both objectives and reports when the Ithilien Vanguard commits to its attack.
+
+Use **Escort** with the capital army selected to protect the wagons. **Reinforce** opens recruitment for the Osgiliath Guard. Leaving the road exposed invites a raid. Escorting the wagons can draw the enemy toward the crossing, so prepare the garrison before you resume. **Wagons** locates the shipment and opens its orders. The main campaign continues after the relief operation ends.
 
 ## Geographic scale
 

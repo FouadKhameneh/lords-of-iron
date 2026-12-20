@@ -24,7 +24,7 @@ Select a captain group to set its stance and mark a fallback position. Guard tur
 
 The **Supply** panel dispatches a convoy from an owned depot to a selected army. Each shipment costs four silver and carries ten provisions. Wagons and campaign counters show the same shipment, with a route, an estimated arrival, and a delivery or loss record. An escort marches to the wagons and travels with them. A hostile army can intercept and take the cargo. A convincing escort can drive off raiders at a cost in troops. If the receiver moves, the convoy waits at the rendezvous until the player redirects it. Armies on unsupported marches consume more provisions, and supplies affect marching pace and recovery. Routes, escorts, and cargo survive save and reload.
 
-The next milestone gives the campaign a clearer opening objective and makes enemy commanders plan around supply routes. Give one rival a readable aim, let it choose between the crossing and a raid on the road, and give the player time to react to either move.
+Gondor now opens with a relief operation inside the main campaign. The player has time to escort the wagons and reinforce Osgiliath before the Ithilien Vanguard chooses between raiding the road and assaulting the crossing. Delivering the shipment and holding the crossing for five days earns silver. The outcome and enemy orders persist in the save. The next step is to carry this operation into a tactical engagement with a held line, a retreat route, and a report that explains the outcome.
 
 ## Campaign systems worth building
 

@@ -83,6 +83,7 @@ namespace MiddleEarth {
                 int home=Factions.Get(army.Realm).Home;
                 if(Owner(home)==army.Realm)CreateShipment(home,army);
             }
+            if(Player.Id==Realm.Gondor)BeginRelief(convoys.Find(c=>c.Realm==Player.Id&&c.RecipientName=="Osgiliath Guard"));
         }
 
         void AIShipSupplies(){
@@ -122,14 +123,16 @@ namespace MiddleEarth {
         internal bool CanIntercept(Host army,SupplyConvoy convoy)=>Controls(army)&&convoy!=null&&convoy.Active&&
             Hostile(army.Realm,convoy.Realm)&&convoy.Raider==null&&army.Units.RalliedStrength>0;
 
-        internal bool Intercept(Host army,SupplyConvoy convoy){
-            if(!CanIntercept(army,convoy))return false;
+        internal bool Intercept(Host army,SupplyConvoy convoy)=>
+            CanIntercept(army,convoy)&&OrderInterception(army,convoy,convoy.Travel.Position);
+
+        bool OrderInterception(Host army,SupplyConvoy convoy,MapPoint destination){
             if(army.Position.Distance(convoy.Travel.Position)<=RaidRange)army.Travel.SetRoute(Array.Empty<MapPoint>());
-            else if(!Assign(army,convoy.Travel.Position))return false;
+            else if(!Assign(army,destination))return false;
             ReleaseConvoyOrders(army);
             convoy.Raider=army;
             army.RaidSite=-1;
-            Report(army.Name+" ordered to intercept "+convoy.Name+".");
+            if(Controls(army))Report(army.Name+" ordered to intercept "+convoy.Name+".");
             return true;
         }
 
@@ -208,7 +211,7 @@ namespace MiddleEarth {
                         convoy.Name+" delivered "+convoy.Received+" provisions to "+convoy.RecipientName+(convoy.Joined?" and its escort.":"."));
                 }
             }
-            if(convoys.Count>36)convoys.RemoveAll(c=>!c.Active&&c.Number<convoyNumber-24);
+            if(convoys.Count>36)convoys.RemoveAll(c=>!c.Active&&c.Number!=reliefConvoyNumber&&c.Number<convoyNumber-24);
         }
 
         static int DeliverProvisions(Host army,int cargo){
